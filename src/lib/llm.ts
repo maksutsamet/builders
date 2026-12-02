@@ -46,6 +46,9 @@ export async function llmJson<T>(opts: {
   maxTokens?: number;
 }): Promise<T> {
   const model = MODELS[opts.model ?? "fast"]();
+  // GPT-5 ailesi token bütçesinin bir kısmını görünmez akıl yürütmeye harcıyor;
+  // bütçe küçükse cevap boş dönüyor (ilk testte 200 token ile oldu). Taban 2000.
+  const maxTokens = Math.max(opts.maxTokens ?? 4_000, 2_000);
   const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
     { role: "system", content: SYSTEM_BASE + (opts.system ? "\n" + opts.system : "") },
     { role: "user", content: opts.prompt },
@@ -57,7 +60,7 @@ export async function llmJson<T>(opts: {
       model,
       messages,
       response_format: { type: "json_object" },
-      max_tokens: opts.maxTokens ?? 4_000,
+      max_tokens: maxTokens,
       temperature: 0.3,
     });
     content = res.choices[0]?.message?.content;
@@ -65,7 +68,7 @@ export async function llmJson<T>(opts: {
     // Bazı modeller response_format desteklemiyor: düz metinle bir kez daha dene
     const status = (e as { status?: number }).status;
     if (status !== 400 && status !== 422) throw e;
-    const res = await wiro().chat.completions.create({ model, messages, max_tokens: opts.maxTokens ?? 4_000, temperature: 0.3 });
+    const res = await wiro().chat.completions.create({ model, messages, max_tokens: maxTokens, temperature: 0.3 });
     content = res.choices[0]?.message?.content;
   }
   console.log(`[wiro] ${opts.task} model=${model} ${Date.now() - t0}ms`);

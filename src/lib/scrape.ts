@@ -45,14 +45,25 @@ export async function scrape(url: string, opts: ScrapeOptions = {}): Promise<Scr
   }
 }
 
+/** Dönen HTML gerçekten içerik mi, yoksa boş bir SPA kabuğu / ana sayfa mı? */
+export function looksLikeContent(html: string): boolean {
+  if (html.length < 20_000) return false;
+  // Trendyol render modunda ürün yerine bu başlıklı ana sayfa kabuğunu döndürüyor
+  if (/<title>[^<]*(Online Alışveriş Sitesi, Türkiye'nin Trend Yolu)/i.test(html)) return false;
+  return /ld\+json|og:price|product:price|"price"|\d[\d.]*,\d{2}\s*(TL|₺)|yorum|değerlendirme/i.test(html);
+}
+
 /**
- * Önce render'lı dener; başarısız olursa (ya da sayfa boşsa) render'sız tekrar dener.
+ * Önce render'sız dener (hızlı, 3-5 sn; Trendyol'da render'lı istek boş kabuk dönüyor).
+ * İçerik yoksa render'lı (headless tarayıcı) tekrar dener.
  * Sahnede tek bir sitenin takılması tüm kiti düşürmesin diye.
  */
 export async function scrapeWithFallback(url: string, opts: ScrapeOptions = {}): Promise<ScrapeResult> {
-  const first = await scrape(url, { render: true, ...opts });
-  if (first.ok && first.html.length > 5_000) return first;
-  const second = await scrape(url, { ...opts, render: false });
-  if (second.ok && second.html.length > (first.html.length || 0)) return second;
+  const first = await scrape(url, { ...opts, render: false });
+  if (first.ok && looksLikeContent(first.html)) return first;
+  const second = await scrape(url, { ...opts, render: true });
+  if (second.ok && looksLikeContent(second.html)) return second;
+  // İkisi de şüpheliyse daha uzun olanı ver, LLM elinden geleni çıkarsın
+  if (first.ok && second.ok) return first.html.length >= second.html.length ? first : second;
   return first.ok ? first : second;
 }

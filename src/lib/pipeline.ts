@@ -9,7 +9,7 @@
 //   5. copy     Müşteri sesine göre başlık, açıklama, itiraz cevapları, SSS + fiyat yorumu.
 import { cleanHtml, pageForLlm, type CleanPage } from "./html";
 import { llmJson } from "./llm";
-import { scrape, scrapeWithFallback } from "./scrape";
+import { scrapeWithFallback } from "./scrape";
 import { HEPSIBURADA, PRICE_SITES, TRENDYOL, siteFor, type SiteInfo } from "./sites";
 import { kvGet, kvSet } from "./store";
 import { emptyMedia, failMedia, saveMedia, startImageJob } from "./media";
@@ -317,7 +317,7 @@ async function findMarket(kit: Kit, product: Product, addSource: AddSource, step
   await step("sources", "running");
   for (const ps of PRICE_SITES) {
     const searchUrl = ps.searchUrl(product.searchQuery);
-    const sr = await scrape(searchUrl, { render: true });
+    const sr = await scrapeWithFallback(searchUrl);
     if (!sr.ok) continue;
     const links = productLinks(cleanHtml(sr.html, searchUrl, 2_000), ps.productLink);
     const picked = await pickSameProduct(product, links, ps.name);
@@ -392,7 +392,7 @@ async function collectReviews(
   tasks.push(
     (async () => {
       const searchUrl = other.searchUrl!(product.searchQuery);
-      const sr = await scrape(searchUrl, { render: true });
+      const sr = await scrapeWithFallback(searchUrl);
       if (!sr.ok) return;
       const picked = await pickSameProduct(product, productLinks(cleanHtml(sr.html, searchUrl, 2_000), other.productLink!), other.name);
       if (!picked) {

@@ -40,7 +40,7 @@ export function cleanHtml(html: string, baseUrl: string, maxText = 24_000): Clea
     const raw = $(el).contents().text().trim();
     if (!raw) return;
     // Breadcrumb/Organization gibi gürültüyü at, ürünle ilgili olanları tut
-    if (/Product|Offer|Review|AggregateRating|Book|Question/i.test(raw)) jsonLd.push(raw.slice(0, 8_000));
+    if (/Product|Offer|Review|AggregateRating|Book|Question/i.test(raw)) jsonLd.push(raw.slice(0, 20_000));
   });
 
   const images = new Set<string>();
@@ -85,7 +85,7 @@ export function cleanHtml(html: string, baseUrl: string, maxText = 24_000): Clea
 }
 
 /** LLM prompt'una girecek tek parça metin. */
-export function pageForLlm(p: CleanPage, maxJsonLd = 12_000): string {
+export function pageForLlm(p: CleanPage, maxJsonLd = 20_000): string {
   return [
     `BAŞLIK: ${p.title}`,
     `META: ${JSON.stringify(p.meta)}`,

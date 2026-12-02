@@ -25,13 +25,26 @@ async function loadImage(url?: string): Promise<PdfImage> {
   }
 }
 
+/** İlk basılabilen (PNG/JPEG) görseli döner. Hepsiburada URL'deki "/format:webp" eki olmadan JPEG veriyor. */
+async function firstImage(urls: (string | undefined)[]): Promise<PdfImage> {
+  const candidates = urls.flatMap((u) => (u ? [u.replace(/\/format:webp$/i, ""), u] : []));
+  for (const u of [...new Set(candidates)]) {
+    const img = await loadImage(u);
+    if (img) return img;
+  }
+  return null;
+}
+
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const kit = await getKit(id);
   if (!kit?.product) return new Response("Kit hazır değil", { status: 404 });
   const media = await getMedia(id);
   const view = { ...kit, media };
-  const [product, scene] = await Promise.all([loadImage(kit.product.imageUrl), loadImage(media.image.url)]);
+  const [product, scene] = await Promise.all([
+    firstImage([kit.product.imageUrl, media.originalImageUrl, media.sourceImageUrl]),
+    loadImage(media.image.url),
+  ]);
   const kitUrl = new URL(`/kit/${id}`, req.url).toString();
 
   const buf = await renderToBuffer(createElement(KitPdf, { kit: view, kitUrl, images: { product, scene } }) as Parameters<typeof renderToBuffer>[0]);

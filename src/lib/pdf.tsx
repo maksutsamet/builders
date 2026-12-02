@@ -34,6 +34,16 @@ const s = StyleSheet.create({
 });
 
 const tl = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("tr-TR", { maximumFractionDigits: 2 }) + " TL");
+/** Uzun URL sayfadan taşmasın: görünen metin kısalır, link tam kalır. */
+const shortUrl = (u: string) => {
+  try {
+    const x = new URL(u);
+    const s = x.host.replace(/^www\./, "") + x.pathname;
+    return s.length > 75 ? s.slice(0, 74) + "…" : s;
+  } catch {
+    return u.slice(0, 75);
+  }
+};
 
 export type PdfImage = { data: Buffer; format: "png" | "jpg" } | null;
 
@@ -42,7 +52,8 @@ function Insights({ title, items, color, kit }: { title: string; items: Insight[
     <View style={{ flex: 1 }}>
       <Text style={[s.h3, { color }]}>{title}</Text>
       {items.map((it, i) => (
-        <View key={i} style={{ marginBottom: 5 }}>
+        // wrap={false}: bir madde (başlık, açıklama, alıntı, kaynak) sayfa arasında bölünmesin
+        <View key={i} wrap={false} style={{ marginBottom: 5 }}>
           <Text style={{ fontWeight: 600 }}>
             {i + 1}. {it.title} <Text style={s.small}>· ~{it.mentions} yorum</Text>
           </Text>
@@ -199,6 +210,7 @@ export function KitPdf({ kit, kitUrl, images }: { kit: KitView; kitUrl: string; 
           </>
         )}
 
+<<<<<<< Updated upstream
         {/* Reklam önerileri (yoksa bölüm hiç basılmaz) */}
         {kit.ads && (
           <>
@@ -225,6 +237,11 @@ export function KitPdf({ kit, kitUrl, images }: { kit: KitView; kitUrl: string; 
         <Text style={s.h2} minPresenceAhead={240}>
           Ürün görseli ve videosu
         </Text>
+=======
+        {/* Görsel ve video: kapak görseli ile video linki aynı sayfada kalsın (wrap={false}) */}
+        <View wrap={false}>
+        <Text style={s.h2}>Ürün görseli ve videosu</Text>
+>>>>>>> Stashed changes
         {kit.media.scene ? (
           <Text style={[s.muted, { marginBottom: 6 }]}>
             Sahne: {kit.media.scene}. {kit.media.sceneReason}
@@ -257,6 +274,7 @@ export function KitPdf({ kit, kitUrl, images }: { kit: KitView; kitUrl: string; 
             </Link>
           </View>
         </View>
+        </View>
 
         {/* Kaynak izi */}
         <Text style={s.h2}>Kaynak izi</Text>
@@ -264,7 +282,7 @@ export function KitPdf({ kit, kitUrl, images }: { kit: KitView; kitUrl: string; 
           <Text key={x.id} style={{ marginBottom: 2 }}>
             <Text style={{ fontWeight: 600 }}>{x.id}</Text> {x.label} ·{" "}
             <Link src={x.url} style={s.link}>
-              {x.url}
+              {shortUrl(x.url)}
             </Link>{" "}
             <Text style={s.small}>({new Date(x.fetchedAt).toLocaleTimeString("tr-TR")})</Text>
           </Text>

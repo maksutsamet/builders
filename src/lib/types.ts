@@ -151,7 +151,9 @@ export interface MediaState {
   videoPrompt?: string;
   image: MediaJob;
   video: MediaJob;
-  /** Müzikli video (fal video-to-music). Opsiyonel: eski kitlerde yok; başarısız olursa sessiz video kalır. */
+  /** Ham müzik parçası (fal text-to-music). Görselle aynı anda başlar, videoyu beklemez. */
+  music?: MediaJob;
+  /** Müzikli video (video + müzik birleştirmesi). Opsiyonel: eski kitlerde yok; başarısız olursa sessiz video kalır. */
   audio?: MediaJob;
 }
 

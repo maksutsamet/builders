@@ -116,7 +116,7 @@ export function MediaPanel({ kit, now, final }: { kit: KitView; now: number; fin
         <div className="space-y-3 mb-4">
           <Bar title="Kullanım sahnesi (gerçek fotoğraftan)" job={m.image} expected={IMAGE_EXPECTED_MS} now={now} />
           <Bar title="Ürün videosu" job={m.video} expected={VIDEO_EXPECTED_MS} now={now} />
-          {m.audio && <Bar title="Müzik (videoya göre)" job={m.audio} expected={AUDIO_EXPECTED_MS} now={now} />}
+          {m.audio && <Bar title="Reklam müziği" job={m.audio} expected={AUDIO_EXPECTED_MS} now={now} />}
         </div>
       )}
 

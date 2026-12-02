@@ -245,6 +245,14 @@ export async function runPipeline(id: string) {
       kit.offers = kit.offers.filter((o) => o.isInput || (o.price != null && o.price >= ref * 0.4 && o.price <= ref * 2.5));
       if (kit.offers.length < before) console.log(`[market] ${before - kit.offers.length} uyumsuz fiyat elendi`);
     }
+    // Aynı teklif iki kez gelebiliyor (Stanley: Akakçe'den A101 2.249 TL iki satır). Satıcı + fiyat aynıysa tekini tut.
+    const seen = new Set<string>();
+    kit.offers = kit.offers.filter((o) => {
+      const k = `${o.site.toLowerCase()}|${(o.seller ?? "").toLowerCase()}|${o.price}`;
+      if (!o.isInput && seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
     kit.market = summarizeMarket(kit.offers, product.price);
     await save();
 
@@ -576,13 +584,15 @@ FİYAT: satıcının fiyatı ${p.price ?? "?"} TL; piyasa min ${m?.min ?? "?"}, 
 JSON:
 {
   "title": "pazaryeri ürün başlığı, en fazla 100 karakter, en çok övülen özellik başlıkta",
-  "shortDescription": "2-3 cümle, samimi ve net, en büyük vazgeçme sebebine dürüst bir cevap içersin",
+  "shortDescription": "2-3 cümle, samimi ve net. ÖNCE ürünü sat: ilk cümle ürünün ne olduğu ve müşterilerin en çok övdüğü fayda. Sonra EN FAZLA bir cümlede en büyük vazgeçme sebebine dürüst bir cevap. Açıklamanın çoğu teslimat/kargo/paketleme uyarısı olmasın",
   "bullets": ["4-5 madde, her biri müşterinin önemsediği bir şeye cevap"],
   "objections": [her şikâyet/vazgeçme sebebi için {"complaint": "...", "answer": "dürüst, yanıltmayan cevap ya da kullanım ipucu"}],
   "faq": [en sık sorulan 2-3 soru için {"question": "...", "answer": "..."}],
   "priceComment": "satıcıya fiyat konumu hakkında 1-2 cümle yorum (karar satıcının; ör. 'aralığın üst ucundasın, ama stokta olan az satıcıdan birisin')"
 }
-Türkçe yaz. Abartılı/yanıltıcı vaat yok, garanti/sertifika uydurma.`,
+Türkçe yaz. Abartılı/yanıltıcı vaat yok, garanti/sertifika uydurma.
+Satıcı adına söz verme: "özenle paketliyoruz", "hızlı gönderiyoruz", "ekstra koruma yapıyoruz" gibi satıcının yapıp yapmadığını bilmediğimiz vaatler yazma.
+Kargo/paketleme şikâyetlerine cevap müşteriye dürüst bir bilgi ya da ipucu olsun (ör. "kutu içeriği: ..."), satıcı taahhüdü olmasın.`,
   });
   return {
     copy: {

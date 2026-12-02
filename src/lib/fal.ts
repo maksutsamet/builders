@@ -77,6 +77,25 @@ const MUSIC_PROMPT =
   "Classic upbeat product commercial background music: bright modern pop with light piano, soft synths, " +
   "gentle claps and a positive, premium feel. Instrumental only, no vocals, no sound effects, no ambient or product sounds.";
 
+// Hızlı yol: müzik videoyu beklemeden metinden üretilir (görselle aynı anda), video bitince birleştirilir.
+// Ölçüm (DualSense, 2 Ara): cassetteai 5,6 sn + birleştirme 8,9 sn; sonilo video-to-music 26 sn (video bitince başlıyordu).
+// Birleştirme müziği videonun uzunluğuna keser (6,6 sn kaldı, case 5-8 sn).
+export const MUSIC_MODEL = () => process.env.FAL_MUSIC_MODEL || "cassetteai/music-generator";
+const MERGE_MODEL = "fal-ai/ffmpeg-api/merge-audio-video";
+
+export async function submitMusic() {
+  const model = MUSIC_MODEL();
+  const input: AnyInput = { prompt: MUSIC_PROMPT, duration: 10 }; // cassetteai en az 10 sn
+  const r = await queue().submit(model, { input });
+  return { model, requestId: r.request_id, queuePosition: r.queue_position ?? null };
+}
+
+export async function submitMerge(videoUrl: string, audioUrl: string) {
+  const r = await queue().submit(MERGE_MODEL, { input: { video_url: videoUrl, audio_url: audioUrl } });
+  return { model: MERGE_MODEL, requestId: r.request_id, queuePosition: r.queue_position ?? null };
+}
+
+/** Yedek yol: videoyu analiz edip müzik ekler (yavaş, ~26 sn). Hızlı yol başarısız olursa kullanılır. */
 export async function submitAudio(videoUrl: string) {
   const model = AUDIO_MODEL();
   const input: AnyInput = { video_url: videoUrl, num_samples: 1, prompt: MUSIC_PROMPT, prompt_influence: 0.85 };
@@ -91,8 +110,14 @@ export async function jobStatus(model: string, requestId: string) {
 /** Tamamlanmış işin çıktısındaki ilk görsel/video URL'si. */
 export async function jobResultUrl(model: string, requestId: string): Promise<string> {
   const { data } = await queue().result(model, { requestId });
-  const d = data as { images?: { url: string }[]; image?: { url: string }; video?: { url: string } };
-  const url = d.video?.url || d.images?.[0]?.url || d.image?.url;
+  const d = data as {
+    images?: { url: string }[];
+    image?: { url: string };
+    video?: { url: string };
+    audio_file?: { url: string };
+    audio?: { url: string };
+  };
+  const url = d.video?.url || d.images?.[0]?.url || d.image?.url || d.audio_file?.url || d.audio?.url;
   if (!url) throw new Error("fal çıktısında URL yok: " + JSON.stringify(data).slice(0, 200));
   return url;
 }

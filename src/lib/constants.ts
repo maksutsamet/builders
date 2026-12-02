@@ -16,7 +16,8 @@ export const AD_TYPE_LABEL: Record<AdType, string> = {
 // Ölçüm (2 Ara, NB2 + H3 Max): görsel ~13 sn, video ~8-14 sn.
 export const IMAGE_EXPECTED_MS = 15_000;
 export const VIDEO_EXPECTED_MS = 15_000;
-export const AUDIO_EXPECTED_MS = 20_000;
+// Müzik görselle paralel üretiliyor; video bitince sadece birleştirme kalıyor (~9 sn).
+export const AUDIO_EXPECTED_MS = 10_000;
 
 export const STEP_DEFS = [
   { id: "read", label: "Ürün sayfası okundu", sponsors: ["Scrape.do", "Wiro"] },

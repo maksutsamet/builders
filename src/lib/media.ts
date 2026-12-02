@@ -3,13 +3,18 @@
 // video bitti) her GET /api/kit/[id] çağrısında burada yapılır. Böylece video
 // üretimi hiçbir sunucu fonksiyonunun süre limitine takılmaz.
 import { kvGet, kvSet, kvSetNX } from "./store";
-import { jobResultUrl, jobStatus, submitAudio, submitImage, submitVideo } from "./fal";
+import { jobResultUrl, jobStatus, submitAudio, submitImage, submitMerge, submitMusic, submitVideo } from "./fal";
 import type { MediaJob, MediaState } from "./types";
 
 const key = (id: string) => `media:${id}`;
 const CHECK_EVERY_MS = 2_500;
 
-export const emptyMedia = (): MediaState => ({ image: { status: "pending" }, video: { status: "pending" }, audio: { status: "pending" } });
+export const emptyMedia = (): MediaState => ({
+  image: { status: "pending" },
+  video: { status: "pending" },
+  music: { status: "pending" },
+  audio: { status: "pending" },
+});
 
 export async function getMedia(id: string): Promise<MediaState> {
   return (await kvGet<MediaState>(key(id))) ?? emptyMedia();
@@ -31,7 +36,17 @@ export async function startImageJob(
   } catch (e) {
     m.image = { status: "error", error: (e as Error).message };
     m.video = { status: "skipped" };
+    m.music = { status: "skipped" };
     m.audio = { status: "skipped" };
+    await saveMedia(id, m);
+    return;
+  }
+  // Müzik videoyu beklemez: görselle aynı anda başlar (~6 sn), video bittiğinde hazır olur.
+  try {
+    const r = await submitMusic();
+    m.music = { status: "queued", model: r.model, requestId: r.requestId, queuePosition: r.queuePosition, startedAt: Date.now() };
+  } catch (e) {
+    m.music = { status: "error", error: (e as Error).message.slice(0, 300) }; // yedek yol: video bitince sonilo
   }
   await saveMedia(id, m);
 }
@@ -40,6 +55,7 @@ export async function failMedia(id: string, error: string) {
   const m = await getMedia(id);
   if (m.image.status === "pending") m.image = { status: "error", error };
   if (m.video.status === "pending") m.video = { status: "skipped" };
+  if (!m.music || m.music.status === "pending") m.music = { status: "skipped" };
   if (!m.audio || m.audio.status === "pending") m.audio = { status: "skipped" };
   await saveMedia(id, m);
 }
@@ -100,12 +116,24 @@ export async function advanceMedia(id: string): Promise<MediaState> {
 
   changed = (await poll(m.video)) || changed;
 
-  // Video bitti → videoya göre müzik (fal video-to-music). Başarısız olursa sessiz video kalır.
-  m.audio ??= { status: "pending" }; // eski kitlerde alan yok
-  if (m.video.status === "done" && m.video.url && m.audio.status === "pending") {
+  // Müzikli video: hızlı yol = hazır müzik + video birleştirme (~9 sn).
+  // Müzik başarısızsa ya da eski kitse (music yok) yedek yol: sonilo videoyu analiz edip müzik ekler (~26 sn).
+  // İkisi de olmazsa sessiz video kalır.
+  m.music ??= { status: "skipped" }; // eski kitlerde alan yok → yedek yol
+  m.audio ??= { status: "pending" };
+  changed = (await poll(m.music)) || changed;
+  let musicBusy = m.music.status === "queued" || m.music.status === "running" || m.music.status === "pending";
+  // Müzik takılırsa video beklemesin: 60 sn sonra yedek yola geç (normalde ~6 sn sürüyor)
+  if (musicBusy && m.video.status === "done" && m.music.startedAt && Date.now() - m.music.startedAt > 60_000) {
+    m.music = { ...m.music, status: "error", error: "Müzik zaman aşımı (60 sn)", endedAt: Date.now() };
+    musicBusy = false;
+    changed = true;
+  }
+  if (m.video.status === "done" && m.video.url && m.audio.status === "pending" && !musicBusy) {
     if (await kvSetNX(`lock:audio:${id}`, 1, 600)) {
       try {
-        const r = await submitAudio(m.video.url);
+        const r =
+          m.music.status === "done" && m.music.url ? await submitMerge(m.video.url, m.music.url) : await submitAudio(m.video.url);
         m.audio = { status: "queued", model: r.model, requestId: r.requestId, queuePosition: r.queuePosition, startedAt: Date.now() };
       } catch (e) {
         m.audio = { status: "error", error: (e as Error).message.slice(0, 300) };

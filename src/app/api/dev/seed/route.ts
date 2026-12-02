@@ -51,8 +51,8 @@ export async function GET(req: Request) {
     offers,
     // Örnek (mock) trafik: sadece trafik sütununun görünümü için.
     traffic: {
-      "hepsiburada.com": { domain: "hepsiburada.com", monthlyVisits: 182_000_000, months: [{ month: "2026-09", visits: 175_000_000 }, { month: "2026-10", visits: 179_000_000 }, { month: "2026-11", visits: 182_000_000 }], url: "https://www.similarweb.com/website/hepsiburada.com/" },
-      "trendyol.com": { domain: "trendyol.com", monthlyVisits: 265_000_000, months: [{ month: "2026-09", visits: 251_000_000 }, { month: "2026-10", visits: 258_000_000 }, { month: "2026-11", visits: 265_000_000 }], url: "https://www.similarweb.com/website/trendyol.com/" },
+      "hepsiburada.com": { domain: "hepsiburada.com", monthlyVisits: 58_430, months: [{ month: "2026-09", visits: 61_220 }, { month: "2026-10", visits: 59_870 }, { month: "2026-11", visits: 58_430 }], url: "https://www.similarweb.com/website/hepsiburada.com/" },
+      "trendyol.com": { domain: "trendyol.com", monthlyVisits: 96_310, months: [{ month: "2026-09", visits: 88_740 }, { month: "2026-10", visits: 92_150 }, { month: "2026-11", visits: 96_310 }], url: "https://www.similarweb.com/website/trendyol.com/" },
     },
     market,
     reviews: [],

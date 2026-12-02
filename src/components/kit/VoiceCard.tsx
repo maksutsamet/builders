@@ -1,5 +1,5 @@
 "use client";
-// Müşteri sesi: övülen 3 özellik, 3 vazgeçme sebebi, sık sorulan sorular.
+// Müşteri sesi: puan dağılımı, övülen 3 özellik, 3 vazgeçme sebebi, sık sorulan sorular.
 import type { Insight, KitView } from "@/lib/types";
 import { Section, Skeleton, SourceLinks } from "./ui";
 
@@ -11,6 +11,7 @@ export function VoiceCard({ kit }: { kit: KitView }) {
       title="Müşteri sesi"
       subtitle={`Müşteri neyi önemsiyor, neden vazgeçiyor? ${kit.reviews.length} yorum ve ${kit.qa.length} sorudan.`}
     >
+      <RatingBars kit={kit} />
       {loading && <Skeleton lines={4} />}
       {!loading && !v && <p className="text-sm text-muted">Analiz için yeterli yorum bulunamadı.</p>}
       {v && (
@@ -60,6 +61,49 @@ function InsightList({ title, items, kit, tone }: { title: string; items: Insigh
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/**
+ * Toplanan yorumların yıldız dağılımı (5★ → 1★). Sadece puanı okunabilen yorumlar sayılır;
+ * 3'ten az puanlı yorum varsa gösterilmez. Sayfadaki genel ortalama tüm değerlendirmelerden gelir,
+ * bu dağılım ise sadece toplanan örnekten: ikisi farklı olabilir, bu yüzden altta ayrıca yazılır.
+ */
+function RatingBars({ kit }: { kit: KitView }) {
+  const rated = kit.reviews.map((r) => r.rating).filter((r): r is number => typeof r === "number" && r >= 1 && r <= 5);
+  if (rated.length < 3) return null;
+  const rows = [5, 4, 3, 2, 1].map((star) => {
+    const n = rated.filter((r) => Math.round(r) === star).length;
+    return { star, n, pct: (n / rated.length) * 100 };
+  });
+  const avg = rated.reduce((a, b) => a + b, 0) / rated.length;
+  const p = kit.product;
+  return (
+    <div className="mb-6 grid sm:grid-cols-[160px_1fr] gap-4 sm:gap-6 items-center">
+      <div>
+        <p className="font-display text-4xl font-semibold tabular-nums">{avg.toLocaleString("tr-TR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}</p>
+        <p className="text-xs text-muted mt-1">Toplanan {rated.length} puanlı yorumun ortalaması</p>
+        {p?.rating != null && (
+          <p className="text-xs text-muted mt-0.5">
+            Sayfadaki genel puan: {p.rating.toLocaleString("tr-TR")}
+            {p.reviewCount != null && ` (${p.reviewCount.toLocaleString("tr-TR")} değerlendirme)`}
+          </p>
+        )}
+      </div>
+      <ul className="space-y-1.5" aria-label="Puan dağılımı">
+        {rows.map((r) => (
+          <li key={r.star} className="flex items-center gap-3 text-sm">
+            <span className="w-8 tabular-nums">{r.star} ★</span>
+            <div className="flex-1 h-2.5 rounded-full bg-line overflow-hidden" role="img" aria-label={`${r.star} yıldız: ${r.n} yorum`}>
+              <div className={`h-full rounded-full ${r.star >= 4 ? "bg-accent" : "bg-warn"}`} style={{ width: `${r.pct}%` }} />
+            </div>
+            <span className="w-16 text-right text-xs text-muted tabular-nums">
+              %{Math.round(r.pct)} · {r.n}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

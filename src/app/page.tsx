@@ -1,6 +1,7 @@
 // Başlangıç ekranı: link input'u + üç soruyu anlatan kartlar.
 import { TopBar } from "@/components/Brand";
 import { KitForm } from "@/components/KitForm";
+import { RecentKits } from "@/components/RecentKits";
 
 const CARDS = [
   {
@@ -37,6 +38,8 @@ export default function Home() {
         <div className="mt-10 max-w-3xl">
           <KitForm />
         </div>
+
+        <RecentKits />
 
         <div className="mt-16 grid sm:grid-cols-3 gap-4">
           {CARDS.map((c, i) => (

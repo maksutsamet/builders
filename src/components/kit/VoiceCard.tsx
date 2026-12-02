@@ -7,10 +7,7 @@ export function VoiceCard({ kit }: { kit: KitView }) {
   const v = kit.voice;
   const loading = kit.status === "running" && !v;
   return (
-    <Section
-      title="Müşteri sesi"
-      subtitle={`Müşteri neyi önemsiyor, neden vazgeçiyor? ${kit.reviews.length} yorum ve ${kit.qa.length} sorudan.`}
-    >
+    <Section title="Müşteri sesi">
       {loading && <Skeleton lines={4} />}
       {!loading && !v && <p className="text-sm text-muted">Analiz için yeterli yorum bulunamadı.</p>}
       {v && (

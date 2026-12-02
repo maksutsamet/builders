@@ -3,13 +3,13 @@
 // video bitti) her GET /api/kit/[id] çağrısında burada yapılır. Böylece video
 // üretimi hiçbir sunucu fonksiyonunun süre limitine takılmaz.
 import { kvGet, kvSet, kvSetNX } from "./store";
-import { jobResultUrl, jobStatus, submitImage, submitVideo } from "./fal";
+import { jobResultUrl, jobStatus, submitAudio, submitImage, submitVideo } from "./fal";
 import type { MediaJob, MediaState } from "./types";
 
 const key = (id: string) => `media:${id}`;
 const CHECK_EVERY_MS = 2_500;
 
-export const emptyMedia = (): MediaState => ({ image: { status: "pending" }, video: { status: "pending" } });
+export const emptyMedia = (): MediaState => ({ image: { status: "pending" }, video: { status: "pending" }, audio: { status: "pending" } });
 
 export async function getMedia(id: string): Promise<MediaState> {
   return (await kvGet<MediaState>(key(id))) ?? emptyMedia();
@@ -31,6 +31,7 @@ export async function startImageJob(
   } catch (e) {
     m.image = { status: "error", error: (e as Error).message };
     m.video = { status: "skipped" };
+    m.audio = { status: "skipped" };
   }
   await saveMedia(id, m);
 }
@@ -39,6 +40,7 @@ export async function failMedia(id: string, error: string) {
   const m = await getMedia(id);
   if (m.image.status === "pending") m.image = { status: "error", error };
   if (m.video.status === "pending") m.video = { status: "skipped" };
+  if (!m.audio || m.audio.status === "pending") m.audio = { status: "skipped" };
   await saveMedia(id, m);
 }
 
@@ -78,7 +80,9 @@ export async function advanceMedia(id: string): Promise<MediaState> {
   if (m.image.status === "done" && m.image.url && m.video.status === "pending") {
     if (await kvSetNX(`lock:video:${id}`, 1, 600)) {
       try {
-        const r = await submitVideo(m.image.url, m.videoPrompt || "Slow cinematic camera push-in, product stays exactly the same.");
+        const fallback =
+          "Very slow, subtle camera push-in. The product is a rigid object: its logo, lettering and shape stay sharp and exactly identical in every frame. Gentle motion in the environment.";
+        const r = await submitVideo(m.image.url, m.videoPrompt || fallback);
         m.video = { status: "queued", model: r.model, requestId: r.requestId, queuePosition: r.queuePosition, startedAt: Date.now() };
       } catch (e) {
         m.video = { status: "error", error: (e as Error).message.slice(0, 300) };
@@ -95,10 +99,31 @@ export async function advanceMedia(id: string): Promise<MediaState> {
   }
 
   changed = (await poll(m.video)) || changed;
+
+  // Video bitti → videoya göre müzik (fal video-to-music). Başarısız olursa sessiz video kalır.
+  m.audio ??= { status: "pending" }; // eski kitlerde alan yok
+  if (m.video.status === "done" && m.video.url && m.audio.status === "pending") {
+    if (await kvSetNX(`lock:audio:${id}`, 1, 600)) {
+      try {
+        const r = await submitAudio(m.video.url);
+        m.audio = { status: "queued", model: r.model, requestId: r.requestId, queuePosition: r.queuePosition, startedAt: Date.now() };
+      } catch (e) {
+        m.audio = { status: "error", error: (e as Error).message.slice(0, 300) };
+      }
+      changed = true;
+    }
+  }
+  if (["error", "skipped"].includes(m.video.status) && m.audio.status === "pending") {
+    m.audio = { status: "skipped" };
+    changed = true;
+  }
+  changed = (await poll(m.audio)) || changed;
+
   if (changed) {
-    // Video başlatma yarışında diğer isteğin yazdığını ezmemek için son hali tekrar oku
+    // Video/müzik başlatma yarışında diğer isteğin yazdığını ezmemek için son hali tekrar oku
     const latest = await getMedia(id);
     if (latest.video.requestId && !m.video.requestId) m.video = latest.video;
+    if (latest.audio?.requestId && !m.audio.requestId) m.audio = latest.audio;
     await saveMedia(id, m);
   }
   return m;

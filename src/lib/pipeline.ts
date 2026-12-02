@@ -282,32 +282,40 @@ async function startMedia(id: string, kit: Kit) {
   if (!product.imageUrl) throw new Error("Ürün fotoğrafı bulunamadı");
   const reviewSample = kit.reviews.slice(0, 40).map((r) => `- ${r.text.slice(0, 200)}`).join("\n");
 
-  const [scene, uploaded] = await Promise.all([
-    llmJson<{ scene: string; sceneReason: string; imagePrompt: string; videoPrompt: string }>({
-      task: "scene",
-      model: "fast",
-      maxTokens: 900,
-      prompt: `Ürün: ${product.name}
-Kategori: ${product.category ?? "?"}
-Gerçek özellikler: ${product.features.join("; ") || "(sayfada yazmıyor)"}
-Müşteri yorumlarından örnekler:
-${reviewSample || "(yorum yok, kategoriye göre seç)"}
+  // Önce fal'a yükle: Wiro ürün fotoğrafını bu kopyadan görür (mağaza CDN'leri dış istekleri engelleyebiliyor).
+  const uploaded = await uploadSourceImage(product.imageUrl);
 
-Bu ürünün gerçek fotoğrafını bir KULLANIM SAHNESİNE yerleştireceğiz (image edit), sonra 5 sn videoya çevireceğiz.
-Sahneyi müşterilerin en çok övdüğü özelliğe göre seç (ör. "suya dayanıklı" övülüyorsa havuz kenarı, "taşıması kolay" övülüyorsa sırt çantası yanında).
-Kurallar: Ürün birebir aynı kalmalı (şekil, renk, logo, düğmeler, oranlar). Üründe olmayan bir özellik gösterilmemeli
-(ör. su geçirmez değilse suyun içinde gösterme). Yazı, logo eklenmemeli. Yüz gösterme, gerekirse sadece eller.
+  // Talimat İngilizce: çıktının çoğu fal'a giden İngilizce prompt'lar. Sadece scene/sceneReason Türkçe (ekranda görünür).
+  // Wiro fotoğrafı da görüyor: video prompt'una ürünün üzerinde GERÇEKTEN yazan metni koysun (marka adından tahmin değil).
+  const scene = await llmJson<{ scene: string; sceneReason: string; imagePrompt: string; videoPrompt: string }>({
+    task: "scene",
+    model: "fast",
+    maxTokens: 900,
+    imageUrl: uploaded,
+    prompt: `Product: ${product.name}
+Brand: ${product.brand ?? "?"}
+Category: ${product.category ?? "?"}
+Real features (from the product page): ${product.features.join("; ") || "(not listed)"}
+Sample customer reviews (Turkish):
+${reviewSample || "(no reviews, choose a scene by category)"}
 
-JSON:
+We will place the REAL photo of this product into a USAGE SCENE (image edit), then turn that scene into a 6-second video with music.
+Choose the scene based on the feature customers praise most (e.g. if "water resistant" is praised: by a pool; if "easy to carry": next to a backpack).
+Rules: the product must stay exactly identical (shape, color, logo, buttons, proportions). Never show a feature the product does not have
+(e.g. if it is not waterproof, do not show it in water). Do not add text or logos. No faces; hands only if needed.
+All prompts for fal (imagePrompt, videoPrompt) must be 100% English: translate the product name and every Turkish word.
+The attached image is the REAL product photo. Read the brand/logo text that is visibly printed on the product itself in this photo.
+Only quote text you can actually read in the photo, exactly as printed (e.g. "STANLEY"). Do not guess it from the brand name.
+If no text or logo is readable on the product, do not mention any text or logo in the prompts.
+
+Return JSON:
 {
-  "scene": "sahnenin Türkçe kısa adı (ör. 'Havuz kenarında yaz partisi')",
-  "sceneReason": "Türkçe tek cümle: hangi müşteri yorumu/övgüsü bu sahneyi seçtirdi",
-  "imagePrompt": "İngilizce image-edit prompt'u. Şununla başla: 'Keep the product from the reference image exactly identical — same shape, colors, logo, buttons and proportions. Only change the background and environment.' Sonra sahneyi, ışığı ve kamera açısını tarif et; fotogerçekçi, ticari ürün fotoğrafı.",
-  "videoPrompt": "İngilizce image-to-video prompt'u: yavaş sinematik kamera hareketi, ortamda hafif hareket (ışık, yapraklar, su). Ürün sabit ve değişmeden kalır, yeni parça eklenmez."
+  "scene": "short scene name in TURKISH (e.g. 'Havuz kenarında yaz partisi')",
+  "sceneReason": "one sentence in TURKISH: which customer praise led to this scene",
+  "imagePrompt": "English image-edit prompt. Start with: 'Keep the product from the reference image exactly identical — same shape, colors, logo, buttons and proportions. Only change the background and environment.' Then describe the scene, lighting and camera angle; photorealistic commercial product photography.",
+  "videoPrompt": "English image-to-video prompt. Start with: 'Very slow, subtle camera push-in.' Then name the product, quote the printed brand/logo text you read in the photo exactly (skip this if there is none) and say it stays sharp and identical in every frame — without the quoted text the model distorts lettering during camera motion (in testing 'STANLEY' became 'STANLEX'; with the quote it stayed correct). Example: 'The black thermos with the printed logo text \\"STANLEY\\" is a rigid object: its logo, lettering, shape, lid and handle stay sharp and exactly identical in every frame.' Then gentle motion in the environment (light, leaves, water, steam). No new parts are added."
 }`,
-    }),
-    uploadSourceImage(product.imageUrl),
-  ]);
+  });
 
   await startImageJob(id, {
     sourceImageUrl: uploaded,
@@ -458,14 +466,22 @@ export function summarizeMarket(offers: Offer[], inputPrice: number | null): Mar
 // 4. Müşteri sesi
 
 async function analyzeVoice(kit: Kit): Promise<VoiceOfCustomer> {
-  const reviews = kit.reviews.slice(0, 150).map((r) => `[${r.sourceId}]${r.rating ? ` (${r.rating}★)` : ""} ${r.text.slice(0, 350)}`).join("\n");
+  // Siteler sayfaya çoğunlukla "öne çıkan" 5★ yorumları gömüyor (Tefal: genel puan 4,4, gömülü 20 yorumun hepsi 5★).
+  // Düşük puanlılar az olduğu için kaybolmasın: önce hepsi (en fazla 40), kalan yer diğer yorumlarla dolar.
+  const isLow = (r: Review) => r.rating != null && r.rating <= 3;
+  const low = kit.reviews.filter(isLow).slice(0, 40);
+  const sample = [...low, ...kit.reviews.filter((r) => !isLow(r)).slice(0, 80 - low.length)];
+  const dist = [1, 2, 3, 4, 5].map((s) => `${s}★: ${kit.reviews.filter((r) => r.rating === s).length}`).join(", ");
+  const reviews = sample.map((r) => `[${r.sourceId}]${r.rating ? ` (${r.rating}★)` : ""} ${r.text.slice(0, 250)}`).join("\n");
   const qa = kit.qa.slice(0, 40).map((q) => `[${q.sourceId}] S: ${q.question}${q.answer ? ` C: ${q.answer}` : ""}`).join("\n");
   const v = await llmJson<VoiceOfCustomer>({
     task: "voice",
-    model: "smart",
+    // Hızlı model: akıllı modelle bu adım ~24 sn sürüyordu (orta akıl yürütme + 150 yorum).
+    model: "fast",
     maxTokens: 3_000,
     prompt: `Ürün: ${kit.product!.name}
-Aşağıda farklı sitelerden toplanmış ${kit.reviews.length} müşteri yorumu ve ${kit.qa.length} soru var. Köşeli parantezdeki kod kaynağı gösterir.
+Aşağıda farklı sitelerden toplanmış ${kit.reviews.length} müşteri yorumundan ${sample.length} tanesi ve ${kit.qa.length} soru var. Köşeli parantezdeki kod kaynağı gösterir.
+Puan dağılımı (tüm yorumlar): ${dist}. Düşük puanlı yorumlar listenin başında.
 
 YORUMLAR:
 ${reviews || "(yok)"}
@@ -480,6 +496,8 @@ Bir pazaryeri satıcısı için müşteri sesini çıkar. JSON:
   "questions": [en çok sorulan 3-5 soru: {"question": "...", "answer": "yorumlar/satıcı cevapları/ürün bilgisine dayalı kısa cevap, bilinmiyorsa 'Satıcı netleştirmeli'", "mentions": sayı, "sourceIds": [...]}],
   "summary": "tek cümle genel müşteri algısı"
 }
+Şikâyetler için: düşük puanlı yorumlara ek olarak 4-5★ yorumlardaki çekinceleri de tara ("ama", "fakat", "keşke", "tek eksisi", "biraz pahalı" gibi).
+Olumlu yorumlar çoğunlukta olsa bile müşterinin vazgeçme sebeplerini bu çekincelerden ve sorulardan çıkar.
 Soru verisi yoksa yorumlarda tekrar eden kafa karışıklıklarından soru çıkar. Uydurma; az veri varsa daha az madde ver.`,
   });
   const ids = new Set(kit.sources.map((s) => s.id));
@@ -500,7 +518,9 @@ async function writeCopy(kit: Kit): Promise<{ copy: PageCopy; priceComment: stri
   const m = kit.market;
   const r = await llmJson<PageCopy & { priceComment: string }>({
     task: "copy",
-    model: "smart",
+    // Hızlı model: Stanley verisiyle gpt-5-4 (orta) 40,8 sn, gpt-5-4-mini (düşük) 5,4 sn, kalite yakın.
+    // Gemini 3.7 Flash ve Claude Sonnet 5 elendi: satıcının vermediği sözler uydurdular ("ekstra paketleme yapıyoruz").
+    model: "fast",
     maxTokens: 2_500,
     prompt: `Bir pazaryeri satıcısı (KOBİ) için ürün sayfası metni yaz. Aynı ürünü onlarca satıcı aynı üretici metniyle satıyor; bu metin müşteri sesine göre farklılaşmalı.
 

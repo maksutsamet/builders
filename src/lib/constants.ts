@@ -2,8 +2,10 @@
 
 // fal işlerinin tahmini süreleri (ms). İlerleme çubuğu bunlara göre dolar.
 // Model süreleri ölçüldükçe güncelle.
-export const IMAGE_EXPECTED_MS = 35_000;
-export const VIDEO_EXPECTED_MS = 100_000;
+// Ölçüm (2 Ara, NB2 + H3 Max): görsel ~13 sn, video ~8-14 sn.
+export const IMAGE_EXPECTED_MS = 15_000;
+export const VIDEO_EXPECTED_MS = 15_000;
+export const AUDIO_EXPECTED_MS = 20_000;
 
 export const STEP_DEFS = [
   { id: "read", label: "Ürün sayfası okundu", sponsors: ["Scrape.do", "Wiro"] },

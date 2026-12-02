@@ -11,8 +11,9 @@ import { VoiceCard } from "./kit/VoiceCard";
 import { CopyCard } from "./kit/CopyCard";
 import { SourcesCard } from "./kit/SourcesCard";
 
-const finished = (k: KitView) =>
-  k.status !== "running" && !["pending", "queued", "running"].includes(k.media.image.status) && !["pending", "queued", "running"].includes(k.media.video.status);
+const busy = (s?: string) => ["pending", "queued", "running"].includes(s ?? "done");
+// Müzik de GET /api/kit/[id] ile ilerlediği için o bitene kadar sorgu sürer (eski kitlerde audio yok → bitmiş sayılır).
+const finished = (k: KitView) => k.status !== "running" && !busy(k.media.image.status) && !busy(k.media.video.status) && !busy(k.media.audio?.status);
 
 export function KitScreen({ id }: { id: string }) {
   const [kit, setKit] = useState<KitView | null>(null);

@@ -46,6 +46,8 @@ export async function llmJson<T>(opts: {
   system?: string;
   model?: "fast" | "smart";
   maxTokens?: number;
+  /** Opsiyonel görsel (herkese açık URL). Model fotoğrafı da görür (ör. ürün üzerindeki yazıyı okumak için). */
+  imageUrl?: string;
 }): Promise<T> {
   const model = MODELS[opts.model ?? "fast"]();
   // GPT-5 ailesi token bütçesinin bir kısmını görünmez akıl yürütmeye harcıyor;
@@ -53,7 +55,15 @@ export async function llmJson<T>(opts: {
   const maxTokens = Math.max(opts.maxTokens ?? 4_000, 2_000);
   const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
     { role: "system", content: SYSTEM_BASE + (opts.system ? "\n" + opts.system : "") },
-    { role: "user", content: opts.prompt },
+    {
+      role: "user",
+      content: opts.imageUrl
+        ? [
+            { type: "text", text: opts.prompt },
+            { type: "image_url", image_url: { url: opts.imageUrl } },
+          ]
+        : opts.prompt,
+    },
   ];
   // Çıkarım/eşleştirme gibi mekanik işlerde düşük akıl yürütme: ~2 kat hızlı, boş yanıt riski az
   const reasoning = opts.model === "smart" ? "medium" : "low";

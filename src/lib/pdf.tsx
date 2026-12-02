@@ -219,7 +219,7 @@ export function KitPdf({ kit, kitUrl, images }: { kit: KitView; kitUrl: string; 
             {kit.media.video.url ? (
               <>
                 <Text style={s.muted}>Kapak görseli solda. Videoyu izlemek ve indirmek için:</Text>
-                <Link src={kit.media.video.url} style={[s.link, { marginTop: 4 }]}>
+                <Link src={kit.media.audio?.url ?? kit.media.video.url} style={[s.link, { marginTop: 4 }]}>
                   Videoyu aç
                 </Link>
               </>

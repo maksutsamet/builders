@@ -119,6 +119,8 @@ export interface MediaState {
   videoPrompt?: string;
   image: MediaJob;
   video: MediaJob;
+  /** Müzikli video (fal video-to-music). Opsiyonel: eski kitlerde yok; başarısız olursa sessiz video kalır. */
+  audio?: MediaJob;
 }
 
 export type JobStatus = "running" | "done" | "error";

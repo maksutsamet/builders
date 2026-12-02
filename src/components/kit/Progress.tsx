@@ -2,7 +2,7 @@
 // "Ajan çalışıyor" ekranı: solda adım listesi (sponsor + süre),
 // sağda koyu "Görsel ve video" paneli (fal ilerleme çubukları, önizleme).
 import type { KitView, MediaJob } from "@/lib/types";
-import { IMAGE_EXPECTED_MS, VIDEO_EXPECTED_MS } from "@/lib/constants";
+import { AUDIO_EXPECTED_MS, IMAGE_EXPECTED_MS, VIDEO_EXPECTED_MS } from "@/lib/constants";
 import { SponsorChip } from "../Brand";
 import { secs } from "./ui";
 
@@ -96,6 +96,9 @@ const dl = (url: string, name: string) => `/api/download?url=${encodeURIComponen
 export function MediaPanel({ kit, now, final }: { kit: KitView; now: number; final?: boolean }) {
   const m = kit.media;
   const slug = (kit.product?.name ?? "urun").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+  // Müzikli video hazırsa onu göster/indir; değilse sessiz video.
+  const videoUrl = m.audio?.url ?? m.video.url;
+  const withMusic = !!m.audio?.url;
   return (
     <section className="rounded-2xl bg-night text-white p-5">
       <div className="flex items-center justify-between mb-4">
@@ -113,25 +116,28 @@ export function MediaPanel({ kit, now, final }: { kit: KitView; now: number; fin
         <div className="space-y-3 mb-4">
           <Bar title="Kullanım sahnesi (gerçek fotoğraftan)" job={m.image} expected={IMAGE_EXPECTED_MS} now={now} />
           <Bar title="Ürün videosu" job={m.video} expected={VIDEO_EXPECTED_MS} now={now} />
+          {m.audio && <Bar title="Müzik (videoya göre)" job={m.audio} expected={AUDIO_EXPECTED_MS} now={now} />}
         </div>
       )}
 
       <div className={`grid gap-3 ${final ? "sm:grid-cols-3" : "grid-cols-2"}`}>
         <Figure label="Gerçek fotoğraf" src={m.originalImageUrl ?? kit.product?.imageUrl} />
         <Figure label="Sahne görseli" src={m.image.url} download={m.image.url && dl(m.image.url, `${slug}-sahne`)} />
-        {(final || m.video.url) && (
+        {(final || videoUrl) && (
           <figure className={final ? "" : "col-span-2"}>
             <div className="aspect-square rounded-xl bg-white/5 overflow-hidden grid place-items-center">
-              {m.video.url ? (
-                <video src={m.video.url} autoPlay loop muted playsInline controls className="w-full h-full object-cover" />
+              {videoUrl ? (
+                // key: müzikli sürüm gelince oynatıcı yeni kaynağı baştan yüklesin.
+                // muted: tarayıcılar sesli otomatik oynatmayı engelliyor; ses kontrollerden açılır.
+                <video key={videoUrl} src={videoUrl} autoPlay loop muted playsInline controls className="w-full h-full object-cover" />
               ) : (
                 <span className="text-xs text-white/40">{label(m.video)}</span>
               )}
             </div>
             <figcaption className="flex justify-between items-center mt-1.5 text-xs text-white/60">
-              Ürün videosu
-              {m.video.url && (
-                <a href={dl(m.video.url, `${slug}-video`)} className="rounded bg-white/10 px-2 py-0.5 text-white">
+              {withMusic ? "Ürün videosu · müzikli" : "Ürün videosu"}
+              {videoUrl && (
+                <a href={dl(videoUrl, `${slug}-video`)} className="rounded bg-white/10 px-2 py-0.5 text-white">
                   İndir
                 </a>
               )}

@@ -86,17 +86,23 @@ interface ExtractedPage {
   };
   reviews?: { text: string; rating?: number | null }[];
   qa?: { question: string; answer?: string }[];
+  /** Sadece "product" modunda: sayfadaki yorumlarda en çok övülen 1-3 özellik (sahne seçimi için). */
+  praised?: string[];
 }
 
-async function extractPage(page: CleanPage, url: string, site: SiteInfo): Promise<ExtractedPage> {
-  return llmJson<ExtractedPage>({
-    task: `extract ${site.name}`,
-    model: "fast",
-    maxTokens: 6_000,
-    prompt: `Aşağıda ${site.name} sitesindeki bir ürün sayfasının sadeleştirilmiş içeriği var (${url}).
-Şu JSON'u çıkar:
-{
-  "product": {
+/**
+ * Mod:
+ *  - "product": sadece ürün bilgisi (+ övülen 1-3 özellik). Çıktı kısa, ~2-4 sn. "Ürün sayfası okundu" adımı bunu bekler;
+ *    yorumları yazmak (HB'de 9-15 sn) fal'ın ve fiyat aramasının başlamasını geciktiriyordu.
+ *  - "reviews": aynı sayfanın yorumları ve soruları; diğer yorum kaynaklarıyla paralel çalışır.
+ *  - "all": ikisi birden (diğer pazaryeri sayfaları için).
+ */
+async function extractPage(page: CleanPage, url: string, site: SiteInfo, mode: "all" | "product" | "reviews" = "all"): Promise<ExtractedPage> {
+  const reviewsRule =
+    page.reviews.length >= 10
+      ? 'Yorumlar ayrıca toplandı: "reviews" boş dizi olsun. Soru-cevapları al (en fazla 20), yoksa boş dizi.'
+      : "Sayfadaki tüm yorumları ve soru-cevapları al (en fazla 60 yorum, 20 soru). Yoksa boş dizi.";
+  const productJson = `"product": {
     "name": "tam ürün adı",
     "brand": "marka",
     "model": "model kodu/adı",
@@ -109,19 +115,38 @@ async function extractPage(page: CleanPage, url: string, site: SiteInfo): Promis
     "reviewCount": toplam değerlendirme sayısı ya da null,
     "features": ["sayfada açıkça yazan teknik/fiziksel özellikler, en fazla 12"],
     "searchQuery": "diğer sitelerde aramak için kısa sorgu: marka + model (ör. 'JBL Flip 6')"
-  },
-  "reviews": [{"text": "yorum metni (isim/kullanıcı adı OLMADAN)", "rating": 1-5 ya da null}],
-  "qa": [{"question": "müşteri sorusu", "answer": "satıcı cevabı ya da null"}]
+  }`;
+  const reviewsJson = `"reviews": [{"text": "yorum metni (isim/kullanıcı adı OLMADAN)", "rating": 1-5 ya da null}],
+  "qa": [{"question": "müşteri sorusu", "answer": "satıcı cevabı ya da null"}]`;
+  const body =
+    mode === "product"
+      ? `{
+  ${productJson},
+  "praised": ["sayfadaki yorumlarda müşterilerin en çok övdüğü 1-3 özellik, 2-4 kelime (ör. 'ses kalitesi'); yorum yoksa boş dizi"]
 }
-${
-      page.reviews.length >= 10
-        ? 'Yorumlar ayrıca toplandı: "reviews" boş dizi olsun. Soru-cevapları al (en fazla 20), yoksa boş dizi.'
-        : "Sayfadaki tüm yorumları ve soru-cevapları al (en fazla 60 yorum, 20 soru). Yoksa boş dizi."
-    }
+Yorum ve soru metinlerini YAZMA, sadece bu alanlar.`
+      : mode === "reviews"
+        ? `{
+  ${reviewsJson}
+}
+${reviewsRule}`
+        : `{
+  ${productJson},
+  ${reviewsJson}
+}
+${reviewsRule}`;
+  return llmJson<ExtractedPage>({
+    task: `extract ${site.name}${mode === "all" ? "" : ` (${mode})`}`,
+    model: "fast",
+    maxTokens: mode === "product" ? 2_000 : 6_000,
+    prompt: `Aşağıda ${site.name} sitesindeki bir ürün sayfasının sadeleştirilmiş içeriği var (${url}).
+Şu JSON'u çıkar:
+${body}
 
 ${pageForLlm(page)}`,
   });
 }
+
 
 function toProduct(x: ExtractedPage["product"], page: CleanPage, url: string, site: SiteInfo): Product {
   const name = x.name || page.meta["og:title"] || page.title || "Ürün";
@@ -219,60 +244,72 @@ export async function runPipeline(id: string) {
     const res = await scrapeWithFallback(kit.inputUrl);
     if (!res.ok || res.html.length < 1_000) throw new Error(`${site.name} sayfası açılamadı (HTTP ${res.status}) ${res.error ?? ""}`);
     const page = cleanHtml(res.html, kit.inputUrl);
-    const ex = await extractPage(page, kit.inputUrl, site);
+    // Sadece ürün bilgisi: kısa çıktı, hızlı. Yorumları yazmak burada beklenmez (aşağıda paralel).
+    const ex = await extractPage(page, kit.inputUrl, site, "product");
     const product = toProduct(ex.product ?? {}, page, kit.inputUrl, site);
     kit.product = product;
     const s1 = addSource({ url: kit.inputUrl, label: `${site.name} ürün sayfası`, kind: "product" });
     kit.offers.push({ site: site.name, price: product.price, currency: "TRY", inStock: product.inStock, url: kit.inputUrl, isInput: true });
-    addReviews([...page.reviews, ...(ex.reviews ?? [])], ex.qa, s1);
+    addReviews(page.reviews, [], s1); // sayfaya gömülü yorumlar: LLM gerekmez, hemen
     await step("read", "done", `${product.name.slice(0, 60)} · ${(res.ms / 1000).toFixed(1)} sn`);
 
     // ---- fal: sahne görselini hemen başlat (analizi beklemez) -------------
-    const mediaTask = startMedia(id, kit).catch((e) => failMedia(id, (e as Error).message));
+    // Sahne övülen özelliğe göre seçilir: ürün çıkarımı "praised" alanını da döndürüyor.
+    const mediaTask = startMedia(id, kit, ex.praised ?? []).catch((e) => failMedia(id, (e as Error).message));
 
     // ---- 2 + 3. Fiyat siteleri ve yorumlar paralel ------------------------
-    await Promise.all([
-      withTimeout(findMarket(kit, product, addSource, step, save), 150_000, "Fiyat araması").catch((e) => step("sources", "error", (e as Error).message)),
-      withTimeout(collectReviews(kit, product, site, addSource, addReviews, step, save), 150_000, "Yorum toplama").catch((e) =>
-        step("reviews", "error", (e as Error).message),
-      ),
-    ]);
-    // Yanlış eşleşme koruması: girdi fiyatının 0,4–2,5 katı dışındaki teklifler büyük ihtimalle
-    // farklı ürün/varyant (ilk testte Airfryer 8.890 TL iken Hepsiburada'da 27.998 TL eşleşti).
-    if (product.price) {
-      const ref = product.price;
-      const before = kit.offers.length;
-      kit.offers = kit.offers.filter((o) => o.isInput || (o.price != null && o.price >= ref * 0.4 && o.price <= ref * 2.5));
-      if (kit.offers.length < before) console.log(`[market] ${before - kit.offers.length} uyumsuz fiyat elendi`);
-    }
-    // Aynı teklif iki kez gelebiliyor (Stanley: Akakçe'den A101 2.249 TL iki satır). Satıcı + fiyat aynıysa tekini tut.
-    const seen = new Set<string>();
-    kit.offers = kit.offers.filter((o) => {
-      const k = `${o.site.toLowerCase()}|${(o.seller ?? "").toLowerCase()}|${o.price}`;
-      if (!o.isInput && seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-    kit.market = summarizeMarket(kit.offers, product.price);
-    await save();
+    // Girdi sayfasının yorum/soruları da yorum toplama ile paralel çıkarılır (sayfa zaten elimizde).
+    const inputReviews = extractPage(page, kit.inputUrl, site, "reviews")
+      .then((r) => addReviews(r.reviews, r.qa, s1))
+      .catch((e) => console.warn("[reviews] input", (e as Error).message));
 
-    // ---- SimilarWeb trafik (Firecrawl): teklif satırlarının siteleri için, analizle paralel ----
-    const trafficTask = withTimeout(collectTraffic(kit, addSource, save), 70_000, "Trafik").catch((e) =>
-      console.warn("[traffic]", (e as Error).message),
+    const marketP = withTimeout(findMarket(kit, product, addSource, step, save), 150_000, "Fiyat araması")
+      .catch((e) => step("sources", "error", (e as Error).message))
+      .then(async () => {
+        // Yanlış eşleşme koruması: girdi fiyatının 0,4–2,5 katı dışındaki teklifler büyük ihtimalle
+        // farklı ürün/varyant (ilk testte Airfryer 8.890 TL iken Hepsiburada'da 27.998 TL eşleşti).
+        if (product.price) {
+          const ref = product.price;
+          const before = kit.offers.length;
+          kit.offers = kit.offers.filter((o) => o.isInput || (o.price != null && o.price >= ref * 0.4 && o.price <= ref * 2.5));
+          if (kit.offers.length < before) console.log(`[market] ${before - kit.offers.length} uyumsuz fiyat elendi`);
+        }
+        // Aynı teklif iki kez gelebiliyor (Stanley: Akakçe'den A101 2.249 TL iki satır). Satıcı + fiyat aynıysa tekini tut.
+        const seen = new Set<string>();
+        kit.offers = kit.offers.filter((o) => {
+          const k = `${o.site.toLowerCase()}|${(o.seller ?? "").toLowerCase()}|${o.price}`;
+          if (!o.isInput && seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+        kit.market = summarizeMarket(kit.offers, product.price);
+        await save();
+      });
+
+    // ---- SimilarWeb trafik (Firecrawl): teklifler gelince, analizle paralel ----
+    const trafficTask = marketP
+      .then(() => withTimeout(collectTraffic(kit, addSource, save), 70_000, "Trafik"))
+      .catch((e) => console.warn("[traffic]", (e as Error).message));
+
+    const reviewsP = withTimeout(collectReviews(kit, product, site, addSource, addReviews, step, save, inputReviews), 150_000, "Yorum toplama").catch(
+      (e) => step("reviews", "error", (e as Error).message),
     );
 
-    // ---- 4. Müşteri sesi -------------------------------------------------
-    await step("voice", "running");
-    if (kit.reviews.length === 0 && kit.qa.length === 0) {
-      await step("voice", "skipped", "Yorum bulunamadı");
-    } else {
-      kit.voice = await analyzeVoice(kit);
-      await step("voice", "done", `${kit.reviews.length} yorum, ${kit.qa.length} soru analiz edildi`);
-    }
+    // ---- 4. Müşteri sesi: yorumlar biter bitmez (fiyat aramasını beklemez) ----
+    const voiceP = reviewsP.then(async () => {
+      await step("voice", "running");
+      if (kit.reviews.length === 0 && kit.qa.length === 0) {
+        await step("voice", "skipped", "Yorum bulunamadı");
+      } else {
+        kit.voice = await analyzeVoice(kit);
+        await step("voice", "done", `${kit.reviews.length} yorum, ${kit.qa.length} soru analiz edildi`);
+      }
+    });
 
     // ---- 5 + 6. Ürün sayfası metni ve reklam önerileri paralel -------------
-    // İkisi de sadece müşteri sesine bağlı. Reklam adımı hata verirse kendi içinde yakalanır:
-    // kit.ads boş kalır, kart gizlenir, kitin geri kalanı etkilenmez.
+    // İkisi de müşteri sesine ve fiyatlara bağlı (metin fiyat yorumu yazar, reklam fiyat konumunu kullanır).
+    // Reklam adımı hata verirse kendi içinde yakalanır: kit.ads boş kalır, kart gizlenir.
+    await Promise.all([voiceP, marketP]);
     await Promise.all([
       (async () => {
         await step("copy", "running");
@@ -310,10 +347,14 @@ export async function runPipeline(id: string) {
 // ---------------------------------------------------------------------------
 // fal başlangıcı: Wiro, müşteri sesine göre sahne seçer ve prompt yazar
 
-async function startMedia(id: string, kit: Kit) {
+async function startMedia(id: string, kit: Kit, praised: string[] = []) {
   const product = kit.product!;
   if (!product.imageUrl) throw new Error("Ürün fotoğrafı bulunamadı");
-  const reviewSample = kit.reviews.slice(0, 40).map((r) => `- ${r.text.slice(0, 200)}`).join("\n");
+  // Bu noktada sadece sayfaya gömülü yorumlar var; övülen özellikler ürün çıkarımından geliyor.
+  const reviewSample = [
+    ...praised.slice(0, 3).map((p) => `- (most praised) ${p}`),
+    ...kit.reviews.slice(0, 40).map((r) => `- ${r.text.slice(0, 200)}`),
+  ].join("\n");
 
   // Önce fal'a yükle: Wiro ürün fotoğrafını bu kopyadan görür (mağaza CDN'leri dış istekleri engelleyebiliyor).
   const uploaded = await uploadSourceImage(product.imageUrl);
@@ -325,6 +366,7 @@ async function startMedia(id: string, kit: Kit) {
     model: "fast",
     maxTokens: 900,
     imageUrl: uploaded,
+    priority: true, // video en uzun yol: sahne prompt'u Wiro sırasında beklemesin
     prompt: `Product: ${product.name}
 Brand: ${product.brand ?? "?"}
 Category: ${product.category ?? "?"}
@@ -417,10 +459,12 @@ async function collectReviews(
   addReviews: (r: ExtractedPage["reviews"], q: ExtractedPage["qa"], sourceId: string) => void,
   step: StepFn,
   save: () => Promise<void>,
+  /** Girdi sayfasının yorum/soru çıkarımı (runPipeline'da başlatıldı); adım bitmeden beklenir. */
+  inputReviews?: Promise<void>,
 ) {
   await step("reviews", "running");
   const notes: string[] = [];
-  const tasks: Promise<void>[] = [];
+  const tasks: Promise<void>[] = inputReviews ? [inputReviews] : [];
 
   // a) Aynı sitenin ayrı yorum sayfası (Trendyol /yorumlar, Hepsiburada -yorumlari)
   const rUrl = site.reviewsUrl?.(kit.inputUrl);
@@ -430,7 +474,7 @@ async function collectReviews(
         const r = await scrapeWithFallback(rUrl, { waitMs: 2_000 });
         if (!r.ok) return;
         const rPage = cleanHtml(r.html, rUrl);
-        const ex = await extractPage(rPage, rUrl, site);
+        const ex = await extractPage(rPage, rUrl, site, "reviews"); // yorum sayfası: ürün bilgisi gerekmez
         const sid = addSource({ url: rUrl, label: `${site.name} yorum sayfası`, kind: "reviews" });
         const before = kit.reviews.length;
         addReviews([...rPage.reviews, ...(ex.reviews ?? [])], ex.qa, sid);
@@ -465,7 +509,7 @@ async function collectReviews(
       }
       if (rp.ok) {
         const rvPage = cleanHtml(rp.html, reviewsUrl);
-        const ex = await extractPage(rvPage, reviewsUrl, other);
+        const ex = await extractPage(rvPage, reviewsUrl, other, "reviews"); // yorum sayfası: ürün bilgisi gerekmez
         const sid = addSource({ url: reviewsUrl, label: `${other.name} yorum sayfası`, kind: "reviews" });
         const before = kit.reviews.length;
         addReviews([...rvPage.reviews, ...(ex.reviews ?? [])], ex.qa, sid);

@@ -40,6 +40,23 @@ export function parseJsonLoose<T>(raw: string): T {
   throw new Error("LLM geçerli JSON döndürmedi: " + s.slice(0, 200));
 }
 
+// Wiro hesabı aynı anda en fazla 4 isteğe izin veriyor (50 $ bakiyede); fazlası 429 döner.
+// Pipeline'da paralel adımlar arttığı için çağrılar burada sıraya alınır (aynı süreç içinde).
+const MAX_CONCURRENT = Number(process.env.WIRO_MAX_CONCURRENCY || 4);
+let active = 0;
+const waiting: (() => void)[] = [];
+async function withSlot<T>(fn: () => Promise<T>, priority = false): Promise<T> {
+  // priority: sıranın başına geçer (fal sahne prompt'u: video en uzun yol, beklemesin)
+  while (active >= MAX_CONCURRENT) await new Promise<void>((r) => (priority ? waiting.unshift(r) : waiting.push(r)));
+  active++;
+  try {
+    return await fn();
+  } finally {
+    active--;
+    waiting.shift()?.();
+  }
+}
+
 export async function llmJson<T>(opts: {
   task: string; // log için
   prompt: string;
@@ -48,6 +65,8 @@ export async function llmJson<T>(opts: {
   maxTokens?: number;
   /** Opsiyonel görsel (herkese açık URL). Model fotoğrafı da görür (ör. ürün üzerindeki yazıyı okumak için). */
   imageUrl?: string;
+  /** Wiro sırasında öne geç (en uzun yoldaki çağrılar için). */
+  priority?: boolean;
 }): Promise<T> {
   const model = MODELS[opts.model ?? "fast"]();
   // GPT-5 ailesi token bütçesinin bir kısmını görünmez akıl yürütmeye harcıyor;
@@ -68,14 +87,17 @@ export async function llmJson<T>(opts: {
   // Çıkarım/eşleştirme gibi mekanik işlerde düşük akıl yürütme: ~2 kat hızlı, boş yanıt riski az
   const reasoning = opts.model === "smart" ? "medium" : "low";
   const call = (json: boolean, budget: number) =>
-    wiro().chat.completions.create({
-      model,
-      messages,
-      ...(json ? { response_format: { type: "json_object" as const } } : {}),
-      max_tokens: budget,
-      reasoning_effort: reasoning,
-      temperature: 0.3,
-    });
+    withSlot(() =>
+      wiro().chat.completions.create({
+        model,
+        messages,
+        ...(json ? { response_format: { type: "json_object" as const } } : {}),
+        max_tokens: budget,
+        reasoning_effort: reasoning,
+        temperature: 0.3,
+      }),
+      opts.priority,
+    );
 
   const t0 = Date.now();
   let content: string | null | undefined;

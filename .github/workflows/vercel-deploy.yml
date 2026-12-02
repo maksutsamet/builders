@@ -1,0 +1,45 @@
+# Arkadaşların push'ları da Vercel'e gitsin.
+#
+# Sorun: Vercel'in ücretsiz planında private repoda sadece proje sahibinin commit'leri
+# deploy ediliyor; başka yazarın commit'i "Deployment was blocked" alıyor.
+# Çözüm: main'e her push'ta Vercel Deploy Hook'u çağırılır. Hook commit yazarına değil
+# projeye bağlı olduğu için main'in son halini yayına alır.
+#
+# Kurulum: Vercel → Settings → Git → Deploy Hooks → (main) URL'si,
+# GitHub → Settings → Secrets and variables → Actions → VERCEL_DEPLOY_HOOK olarak kaydedilir.
+# Elle tetiklemek için: GitHub → Actions → "Vercel deploy (main)" → Run workflow.
+name: Vercel deploy (main)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Arka arkaya push'larda sadece en sonuncusu deploy edilsin
+concurrency:
+  group: vercel-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Deploy Hook'u çağır
+        env:
+          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+          AUTHOR: ${{ github.event.head_commit.author.username }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::warning::VERCEL_DEPLOY_HOOK secret'ı tanımlı değil, deploy atlandı."
+            exit 0
+          fi
+          # Proje sahibinin commit'ini Vercel zaten kendisi deploy ediyor; ikinci kez tetikleme.
+          if [ "${{ github.event_name }}" = "push" ] && [ "$AUTHOR" = "$OWNER" ]; then
+            echo "Son commit proje sahibinin ($OWNER), Vercel kendisi deploy ediyor. Atlandı."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK"
+          echo
+          echo "Vercel deploy tetiklendi (son commit: ${AUTHOR:-bilinmeyen yazar})."

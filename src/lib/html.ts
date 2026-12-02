@@ -7,6 +7,8 @@ export interface CleanPage {
   meta: Record<string, string>;
   jsonLd: string[]; // schema.org Product/Offer/Review blokları genelde burada
   images: string[]; // aday ürün görselleri (og:image önce)
+  /** Güvenilir ürün fotoğrafı: JSON-LD Product.image, yoksa og:image. LLM seçiminden önce kullanılır. */
+  productImage?: string;
   text: string; // görünür metin, sıkıştırılmış
   links: { text: string; href: string }[];
   /** Sayfa verisine gömülü yorumlar (JSON-LD reviewBody, Trendyol "comment" gibi). İsim alınmaz (KVKK). */
@@ -65,6 +67,50 @@ const META_KEYS = [
   "twitter:image",
 ];
 
+function absUrl(src: string | undefined, baseUrl: string): string | undefined {
+  if (!src || src.startsWith("data:")) return undefined;
+  try {
+    return new URL(src, baseUrl).toString();
+  } catch {
+    return undefined;
+  }
+}
+
+/** JSON-LD bloklarında @type Product olan nesnenin ilk görseli (string | string[] | {url} | [{url}]). */
+function jsonLdProductImage(blocks: string[], baseUrl: string): string | undefined {
+  const pick = (img: unknown): string | undefined => {
+    if (typeof img === "string") return img;
+    if (Array.isArray(img)) return pick(img[0]);
+    if (img && typeof img === "object") return pick((img as { url?: unknown; contentUrl?: unknown }).url ?? (img as { contentUrl?: unknown }).contentUrl);
+    return undefined;
+  };
+  const isProduct = (t: unknown) => t === "Product" || (Array.isArray(t) && t.includes("Product"));
+  const visit = (node: unknown, depth = 0): string | undefined => {
+    if (!node || typeof node !== "object" || depth > 4) return undefined;
+    if (Array.isArray(node)) {
+      for (const n of node) {
+        const r = visit(n, depth + 1);
+        if (r) return r;
+      }
+      return undefined;
+    }
+    const o = node as Record<string, unknown>;
+    if (isProduct(o["@type"])) {
+      const img = pick(o.image);
+      if (img) return img;
+    }
+    return visit(o["@graph"], depth + 1);
+  };
+  for (const b of blocks) {
+    try {
+      const r = visit(JSON.parse(b));
+      const abs = absUrl(r, baseUrl);
+      if (abs) return abs;
+    } catch {}
+  }
+  return undefined;
+}
+
 export function cleanHtml(html: string, baseUrl: string, maxText = 24_000): CleanPage {
   const reviews = embeddedReviews(html);
   const $ = cheerio.load(html);
@@ -79,11 +125,15 @@ export function cleanHtml(html: string, baseUrl: string, maxText = 24_000): Clea
   });
 
   const jsonLd: string[] = [];
+  const jsonLdFull: string[] = []; // kesilmemiş: JSON.parse için (görsel seçimi)
   $('script[type="application/ld+json"]').each((_, el) => {
     const raw = $(el).contents().text().trim();
     if (!raw) return;
     // Breadcrumb/Organization gibi gürültüyü at, ürünle ilgili olanları tut
-    if (/Product|Offer|Review|AggregateRating|Book|Question/i.test(raw)) jsonLd.push(raw.slice(0, 20_000));
+    if (/Product|Offer|Review|AggregateRating|Book|Question/i.test(raw)) {
+      jsonLd.push(raw.slice(0, 20_000));
+      jsonLdFull.push(raw);
+    }
   });
 
   const images = new Set<string>();
@@ -92,9 +142,20 @@ export function cleanHtml(html: string, baseUrl: string, maxText = 24_000): Clea
     try {
       const abs = new URL(src, baseUrl).toString();
       if (/\.(svg|gif)(\?|$)/i.test(abs) || /logo|icon|sprite|badge|flag/i.test(abs)) return;
+      // Site grafikleri ürün fotoğrafı değil (testte Toyzz'da altbilgi, Amazon'da LEGO kampanya afişi seçilmişti)
+      if (/footer|banner|loading|payment|odeme|kampanya|campaign|marketing|\/images\/G\//i.test(abs)) return;
       images.add(abs);
     } catch {}
   };
+  // Güvenilir ürün fotoğrafı: sayfanın yapısal verisindeki Product nesnesinin görseli, yoksa og:image.
+  // Eskiden Wiro aday listesinden seçiyordu; liste önerilen ürünler/logo/kampanya görselleri de içerdiği
+  // için bazen alakasız bir görsel seçiyordu.
+  const productImage =
+    jsonLdProductImage(jsonLdFull, baseUrl) ??
+    absUrl(meta["og:image"], baseUrl) ??
+    // Amazon'da JSON-LD/og:image yok; ana görsel #landingImage (kitapta #imgBlkFront), yüksek çözünürlük data-old-hires'ta
+    absUrl($("#landingImage").attr("data-old-hires") || $("#landingImage").attr("src") || $("#imgBlkFront").attr("src"), baseUrl);
+  addImg(productImage);
   addImg(meta["og:image"]);
   addImg(meta["twitter:image"]);
   for (const block of jsonLd) {
@@ -124,7 +185,7 @@ export function cleanHtml(html: string, baseUrl: string, maxText = 24_000): Clea
     .trim()
     .slice(0, maxText);
 
-  return { title: $("title").first().text().trim(), meta, jsonLd, images: [...images].slice(0, 12), text, links, reviews };
+  return { title: $("title").first().text().trim(), meta, jsonLd, images: [...images].slice(0, 12), productImage, text, links, reviews };
 }
 
 /** LLM prompt'una girecek tek parça metin. */

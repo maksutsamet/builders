@@ -158,7 +158,9 @@ function toProduct(x: ExtractedPage["product"], page: CleanPage, url: string, si
     price: num(x.price) ?? num(page.meta["product:price:amount"]) ?? num(page.meta["og:price:amount"]),
     currency: "TRY",
     inStock: bool(x.inStock),
-    imageUrl: x.imageUrl || page.images[0],
+    // Önce sayfanın kendi beyan ettiği ürün fotoğrafı (JSON-LD Product.image / og:image). Wiro'nun seçimi
+    // sadece bu yoksa ve aday listesinde gerçekten varsa kabul edilir (bazen alakasız görsel seçiyordu).
+    imageUrl: page.productImage || (x.imageUrl && page.images.includes(x.imageUrl) ? x.imageUrl : undefined) || page.images[0],
     rating: num(x.rating),
     reviewCount: num(x.reviewCount),
     features: (x.features ?? []).filter((f) => typeof f === "string").slice(0, 12),
@@ -184,6 +186,65 @@ ${list}`,
   });
   const i = r.index;
   return typeof i === "number" && links[i] ? links[i].href : null;
+}
+
+/**
+ * Girilen sayfa boş kabuk döndüğünde (JS ile yüklenen siteler): ürün adını URL'den çıkarır,
+ * aynı ürünü Trendyol, olmazsa Hepsiburada'da bulup ürün bilgisini (ad, görsel, özellikler) oradan alır.
+ */
+async function productFromOtherSite(inputUrl: string, site: SiteInfo, guess: Product) {
+  const slug = decodeURIComponent(new URL(inputUrl).pathname.split("/").filter(Boolean).pop() ?? "")
+    .replace(/\.html?$/i, "")
+    .replace(/[-_]+/g, " ")
+    .trim();
+  if (!slug) return null;
+  const query = slug.split(" ").slice(0, 8).join(" ");
+  const target = { ...guess, name: slug, brand: undefined, model: undefined, price: null } as Product;
+  for (const alt of [TRENDYOL, HEPSIBURADA]) {
+    if (alt.key === site.key) continue;
+    const searchUrl = alt.searchUrl!(query);
+    const sr = await scrapeWithFallback(searchUrl);
+    if (!sr.ok) continue;
+    const picked = await pickSameProduct(target, productLinks(cleanHtml(sr.html, searchUrl, 2_000), alt.productLink!), alt.name);
+    if (!picked) continue;
+    const pr = await scrapeWithFallback(picked);
+    if (!pr.ok) continue;
+    const p2page = cleanHtml(pr.html, picked);
+    const ex2 = await extractPage(p2page, picked, alt, "product");
+    const p2 = toProduct(ex2.product ?? {}, p2page, picked, alt);
+    if (!p2.imageUrl) continue;
+    console.log(`[read] ${site.name} boş döndü, ürün bilgisi ${alt.name}: ${p2.name}`);
+    return { product: p2, praised: ex2.praised ?? [], reviews: p2page.reviews, url: picked, siteName: alt.name };
+  }
+  return null;
+}
+
+/**
+ * Diğer sitelerde arama sorguları, sırayla denenir:
+ * 1. marka + model (ör. "JBL Flip 6"). 2. ürünün açıklayıcı adı, model kodu çıkarılmış.
+ * Model kodunu tanımayan aramalarda ("TEFAL C38506": Akakçe/Cimri sadece popüler Tefal ürünlerini döndürdü,
+ * hiç teklif gelmedi; Hepsiburada eşleşme bulamadı) 2. sorgu ürünü buluyor.
+ */
+function searchQueries(product: Product): string[] {
+  const nameQuery = product.name
+    .replace(/\(.*?\)|[|/,]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w && !/^[A-Z]{0,3}\d{4,}[\w/-]*$/i.test(w))
+    .slice(0, 9)
+    .join(" ");
+  return [...new Set([product.searchQuery, nameQuery].filter((q) => q && q.length > 2))];
+}
+
+/** Sorguları sırayla dener; Wiro aynı ürünü seçerse linki döner. */
+async function searchAndPick(product: Product, siteName: string, searchUrl: (q: string) => string, linkRe: RegExp): Promise<string | null> {
+  for (const q of searchQueries(product)) {
+    const url = searchUrl(q);
+    const sr = await scrapeWithFallback(url);
+    if (!sr.ok) continue;
+    const picked = await pickSameProduct(product, productLinks(cleanHtml(sr.html, url, 2_000), linkRe), siteName);
+    if (picked) return picked;
+  }
+  return null;
 }
 
 function productLinks(page: CleanPage, re: RegExp) {
@@ -246,12 +307,32 @@ export async function runPipeline(id: string) {
     const page = cleanHtml(res.html, kit.inputUrl);
     // Sadece ürün bilgisi: kısa çıktı, hızlı. Yorumları yazmak burada beklenmez (aşağıda paralel).
     const ex = await extractPage(page, kit.inputUrl, site, "product");
-    const product = toProduct(ex.product ?? {}, page, kit.inputUrl, site);
-    kit.product = product;
+    let product = toProduct(ex.product ?? {}, page, kit.inputUrl, site);
     const s1 = addSource({ url: kit.inputUrl, label: `${site.name} ürün sayfası`, kind: "product" });
+    let readNote = `${product.name.slice(0, 60)} · ${(res.ms / 1000).toFixed(1)} sn`;
+
+    // ---- Yedek: sayfa boş kabuk döndüyse (JS uygulaması, ör. Toyzz Shop) ----
+    // Ne güvenilir ürün görseli ne fiyat var: ürünü URL'deki addan Trendyol/Hepsiburada'da bulup bilgiyi oradan al.
+    // Kit yine girilen link için hazırlanır; bilginin geldiği sayfa kaynak izine ve adım notuna yazılır.
+    if (!page.productImage && product.price == null) {
+      const alt = await productFromOtherSite(kit.inputUrl, site, product).catch((e) => {
+        console.warn("[read] yedek", (e as Error).message);
+        return null;
+      });
+      if (alt) {
+        product = { ...alt.product, site: site.name, url: kit.inputUrl, price: null, inStock: null };
+        ex.praised = alt.praised;
+        const sAlt = addSource({ url: alt.url, label: `${alt.siteName} ürün sayfası (ürün bilgisi)`, kind: "product" });
+        if (alt.product.price) kit.offers.push({ site: alt.siteName, price: alt.product.price, currency: "TRY", inStock: alt.product.inStock, url: alt.url });
+        addReviews(alt.reviews, [], sAlt);
+        readNote = `${product.name.slice(0, 60)} · ${site.name} sayfası boş döndü, ürün bilgisi ${alt.siteName}'dan`;
+      }
+    }
+
+    kit.product = product;
     kit.offers.push({ site: site.name, price: product.price, currency: "TRY", inStock: product.inStock, url: kit.inputUrl, isInput: true });
     addReviews(page.reviews, [], s1); // sayfaya gömülü yorumlar: LLM gerekmez, hemen
-    await step("read", "done", `${product.name.slice(0, 60)} · ${(res.ms / 1000).toFixed(1)} sn`);
+    await step("read", "done", readNote);
 
     // ---- fal: sahne görselini hemen başlat (analizi beklemez) -------------
     // Sahne övülen özelliğe göre seçilir: ürün çıkarımı "praised" alanını da döndürüyor.
@@ -411,11 +492,7 @@ type StepFn = (sid: StepId, status: StepStatus, note?: string) => Promise<void>;
 async function findMarket(kit: Kit, product: Product, addSource: AddSource, step: StepFn, save: () => Promise<void>) {
   await step("sources", "running");
   for (const ps of PRICE_SITES) {
-    const searchUrl = ps.searchUrl(product.searchQuery);
-    const sr = await scrapeWithFallback(searchUrl);
-    if (!sr.ok) continue;
-    const links = productLinks(cleanHtml(sr.html, searchUrl, 2_000), ps.productLink);
-    const picked = await pickSameProduct(product, links, ps.name);
+    const picked = await searchAndPick(product, ps.name, ps.searchUrl, ps.productLink);
     if (!picked) continue;
 
     const pr = await scrapeWithFallback(picked);
@@ -489,10 +566,7 @@ async function collectReviews(
   const other = site.key === TRENDYOL.key ? HEPSIBURADA : TRENDYOL;
   tasks.push(
     (async () => {
-      const searchUrl = other.searchUrl!(product.searchQuery);
-      const sr = await scrapeWithFallback(searchUrl);
-      if (!sr.ok) return;
-      const picked = await pickSameProduct(product, productLinks(cleanHtml(sr.html, searchUrl, 2_000), other.productLink!), other.name);
+      const picked = await searchAndPick(product, other.name, other.searchUrl!, other.productLink!);
       if (!picked) {
         notes.push(`${other.name}: eşleşme yok`);
         return;

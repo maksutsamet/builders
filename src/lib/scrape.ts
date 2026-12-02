@@ -58,9 +58,14 @@ export function looksLikeContent(html: string): boolean {
  * İçerik yoksa render'lı (headless tarayıcı) tekrar dener.
  * Sahnede tek bir sitenin takılması tüm kiti düşürmesin diye.
  */
+// Render'lı isteği hiç yüklenemeyen siteler: Toyzz Shop JS uygulaması, scrape.do tarayıcısı ~57 sn sonra 502 veriyor
+// (4 farklı ayar denendi, 2 Ara). Render denemesi atlanır; pipeline boş sayfada ürünü Trendyol/Hepsiburada'dan alır.
+const NO_RENDER_HOSTS = /(^|\.)toyzzshop\.com$/i;
+
 export async function scrapeWithFallback(url: string, opts: ScrapeOptions = {}): Promise<ScrapeResult> {
   const first = await scrape(url, { ...opts, render: false });
   if (first.ok && looksLikeContent(first.html)) return first;
+  if (NO_RENDER_HOSTS.test(new URL(url).hostname)) return first;
   const second = await scrape(url, { ...opts, render: true });
   if (second.ok && looksLikeContent(second.html)) return second;
   // İkisi de şüpheliyse daha uzun olanı ver, LLM elinden geleni çıkarsın

@@ -1,7 +1,7 @@
 "use client";
 // Pazar kartı: site/fiyat/stok tablosu + "sen buradasın" fiyat aralığı çubuğu.
 import type { KitView, SiteTraffic } from "@/lib/types";
-import { domainForOffer } from "@/lib/traffic";
+import { domainForOffer } from "@/lib/domains";
 import { Section, Skeleton, tl } from "./ui";
 
 const compact = new Intl.NumberFormat("tr-TR", { notation: "compact", maximumFractionDigits: 1 });

@@ -1,46 +1,44 @@
-// SimilarWeb trafik testi (Firecrawl). Kullanım:
+// SimilarWeb trafik testi (Scrape.do). src/lib/traffic.ts ile aynı yöntem.
 //   node --env-file=.env.local scripts/test-traffic.mjs [domain ...]
-// Varsayılan: trendyol.com hepsiburada.com. Her domain için iki yolu da dener ve ne geldiğini yazar.
-const key = process.env.FIRECRAWL_API_KEY;
-if (!key) {
-  console.error("FIRECRAWL_API_KEY boş: .env.local'e yazın.");
+const tok = process.env.SCRAPEDO_TOKEN;
+if (!tok) {
+  console.error("SCRAPEDO_TOKEN boş: .env.local'e yazın.");
   process.exit(1);
 }
-const domains = process.argv.slice(2).length ? process.argv.slice(2) : ["trendyol.com", "hepsiburada.com"];
+const domains = process.argv.slice(2).length
+  ? process.argv.slice(2)
+  : ["trendyol.com", "hepsiburada.com", "amazon.com.tr", "mediamarkt.com.tr", "vatanbilgisayar.com", "teknosa.com", "arzum.com.tr"];
 
-async function fc(body) {
-  const t0 = Date.now();
-  const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ proxy: "auto", location: { country: "TR" }, timeout: 45_000, ...body }),
-    signal: AbortSignal.timeout(60_000),
-  });
-  const text = await res.text();
-  return { status: res.status, ms: Date.now() - t0, text };
+function appData(html) {
+  const i = html.indexOf("window.__APP_DATA__");
+  const s = i < 0 ? -1 : html.indexOf("{", i);
+  if (s < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let e = s; e < html.length; e++) {
+    const c = html[e];
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) { try { return JSON.parse(html.slice(s, e + 1)); } catch { return null; } }
+  }
+  return null;
 }
 
-for (const d of domains) {
-  console.log(`\n=== ${d} ===`);
-  // 1) JSON uç noktası
-  const a = await fc({ url: `https://data.similarweb.com/api/v1/data?domain=${d}`, formats: ["rawHtml"] }).catch((e) => ({ status: 0, ms: 0, text: e.message }));
-  let months = null;
-  try {
-    const raw = JSON.parse(a.text)?.data?.rawHtml ?? "";
-    const j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1).replace(/&quot;/g, '"'));
-    months = j.EstimatedMonthlyVisits ?? null;
-  } catch {}
-  console.log(`[api]  HTTP ${a.status} · ${(a.ms / 1000).toFixed(1)} sn ·`, months ? months : `veri yok → ${a.text.slice(0, 200)}`);
-  if (months) continue;
+const fmt = new Intl.NumberFormat("tr-TR", { notation: "compact", maximumFractionDigits: 1 });
 
-  // 2) Sayfa + JSON çıkarımı
-  const b = await fc({
-    url: `https://www.similarweb.com/website/${d}/`,
-    formats: [{ type: "json", prompt: "Total monthly visits for the latest month and monthly visits per month in the traffic chart, as plain numbers.", schema: { type: "object", properties: { monthlyVisits: { type: ["number", "null"] }, months: { type: "array", items: { type: "object", properties: { month: { type: "string" }, visits: { type: "number" } } } } } } }],
-  }).catch((e) => ({ status: 0, ms: 0, text: e.message }));
-  let json = null;
-  try {
-    json = JSON.parse(b.text)?.data?.json ?? null;
-  } catch {}
-  console.log(`[page] HTTP ${b.status} · ${(b.ms / 1000).toFixed(1)} sn ·`, json ?? `veri yok → ${b.text.slice(0, 200)}`);
-}
+await Promise.all(
+  domains.map(async (d) => {
+    const p = new URLSearchParams({ token: tok, url: `https://www.similarweb.com/website/${d}/`, geoCode: "tr", super: "true", timeout: "40000" });
+    const t0 = Date.now();
+    const r = await fetch(`https://api.scrape.do/?${p}`, { signal: AbortSignal.timeout(45_000) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
+    const html = await r.text();
+    const sec = ((Date.now() - t0) / 1000).toFixed(1);
+    const t = appData(html)?.layout?.data?.traffic;
+    const total = Number(t?.visitsTotalCount);
+    if (!r.ok || !(total > 0)) return console.log(`${d.padEnd(22)} HTTP ${r.status} · ${sec} sn · veri yok ${r.ok ? "" : html.slice(0, 120)}`);
+    const hist = (t.history ?? []).filter((h) => h.percentageValue > 0);
+    const last = hist.at(-1)?.percentageValue;
+    const months = hist.map((h) => `${h.date.slice(0, 7)} ${fmt.format(Math.round((total * h.percentageValue) / last))}`).join(" · ");
+    console.log(`${d.padEnd(22)} HTTP ${r.status} · ${sec} sn · son ay ${fmt.format(total)} · ${months}`);
+  }),
+);

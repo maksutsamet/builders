@@ -12,6 +12,9 @@ const nextConfig: NextConfig = {
     },
   },
   images: { unoptimized: true },
+  // PDF fontları fonksiyon paketine dahil edilsin (Vercel'de public/ otomatik izlenmez)
+  outputFileTracingIncludes: { "/api/kit/[id]/pdf": ["./public/fonts/**"] },
+  serverExternalPackages: ["@react-pdf/renderer"],
 };
 
 export default nextConfig;

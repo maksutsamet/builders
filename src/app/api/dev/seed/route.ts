@@ -49,11 +49,10 @@ export async function GET(req: Request) {
       url,
     },
     offers,
-    // Örnek değerler (gerçek SimilarWeb verisi değil): sadece trafik sütununun görünümü için.
+    // Örnek (mock) trafik: sadece trafik sütununun görünümü için.
     traffic: {
       "hepsiburada.com": { domain: "hepsiburada.com", monthlyVisits: 182_000_000, months: [{ month: "2026-09", visits: 175_000_000 }, { month: "2026-10", visits: 179_000_000 }, { month: "2026-11", visits: 182_000_000 }], url: "https://www.similarweb.com/website/hepsiburada.com/" },
       "trendyol.com": { domain: "trendyol.com", monthlyVisits: 265_000_000, months: [{ month: "2026-09", visits: 251_000_000 }, { month: "2026-10", visits: 258_000_000 }, { month: "2026-11", visits: 265_000_000 }], url: "https://www.similarweb.com/website/trendyol.com/" },
-      "mediamarkt.com.tr": null,
     },
     market,
     reviews: [],

@@ -17,7 +17,7 @@ import { emptyMedia, failMedia, saveMedia, startImageJob } from "./media";
 import { uploadSourceImage } from "./fal";
 import { STEP_DEFS } from "./constants";
 import { generateAdRecommendations } from "./ads";
-import { domainForOffer, getSiteTraffic, trafficEnabled } from "./traffic";
+import { TRAFFIC_DOMAINS, domainForOffer, getMockTraffic } from "./traffic";
 import type { Kit, MarketSummary, Offer, PageCopy, Product, QAItem, Review, Source, StepId, StepStatus, VoiceOfCustomer } from "./types";
 
 const kitKey = (id: string) => `kit:${id}`;
@@ -601,20 +601,13 @@ async function collectReviews(
 // ---------------------------------------------------------------------------
 // SimilarWeb aylık trafik: her teklifin sitesi için bir kez (aynı domain tekrar çekilmez)
 
-async function collectTraffic(kit: Kit, addSource: AddSource, save: () => Promise<void>) {
-  if (!trafficEnabled()) return;
-  const domains = [...new Set(kit.offers.map(domainForOffer).filter((d): d is string => !!d))].slice(0, 12);
+async function collectTraffic(kit: Kit, _addSource: AddSource, save: () => Promise<void>) {
+  // ÖRNEK VERİ: trafik API anahtarı olmadığından Wiro üretir; sadece Trendyol ve Hepsiburada.
+  const present = new Set(kit.offers.map(domainForOffer));
+  const domains = TRAFFIC_DOMAINS.filter((d) => present.has(d));
   if (!domains.length) return;
-  kit.traffic = {};
-  await Promise.all(
-    domains.map(async (d) => {
-      const t = await getSiteTraffic(d);
-      kit.traffic![d] = t;
-      if (t) addSource({ url: t.url, label: `SimilarWeb · ${d}`, kind: "traffic" });
-      await save();
-    }),
-  );
-  console.log(`[traffic] ${Object.values(kit.traffic).filter(Boolean).length}/${domains.length} domain`);
+  kit.traffic = await getMockTraffic([...domains]);
+  await save();
 }
 
 // ---------------------------------------------------------------------------

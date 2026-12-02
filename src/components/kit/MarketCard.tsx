@@ -7,18 +7,25 @@ import { Section, Skeleton, tl } from "./ui";
 const compact = new Intl.NumberFormat("tr-TR", { notation: "compact", maximumFractionDigits: 1 });
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString("tr-TR", { month: "short" });
 
-/** SimilarWeb aylık ziyaret tahmini: son ay büyük, aylar altta küçük. */
-function TrafficCell({ t, pending }: { t: SiteTraffic | null | undefined; pending: boolean }) {
-  if (t === undefined) return <span className="text-muted">{pending ? "…" : "—"}</span>;
-  if (!t || t.monthlyVisits == null) return <span className="text-muted">—</span>;
+/** Aylık trafik (ÖRNEK VERİ): son 3 ay yan yana, sonda son aya göre artış/azalış oku. */
+function TrafficCell({ t }: { t: SiteTraffic | null | undefined }) {
+  if (!t || t.months.length < 2) return null;
+  const ms = t.months.slice(-3);
+  const last = ms[ms.length - 1].visits;
+  const prev = ms[ms.length - 2].visits;
+  const up = last >= prev;
+  const pct = prev ? Math.abs(((last - prev) / prev) * 100) : 0;
   return (
-    <div title={`${t.domain} · SimilarWeb tahmini`}>
-      <div className="tabular-nums">~{compact.format(t.monthlyVisits)}/ay</div>
-      {t.months.length > 1 && (
-        <div className="text-[11px] text-muted tabular-nums whitespace-nowrap">
-          {t.months.slice(-3).map((m) => `${monthLabel(m.month)} ${compact.format(m.visits)}`).join(" · ")}
-        </div>
-      )}
+    <div className="flex items-center justify-end gap-3 whitespace-nowrap tabular-nums" title={`${t.domain} · örnek veri`}>
+      {ms.map((m) => (
+        <span key={m.month} className="flex flex-col items-end leading-tight">
+          <span className="text-[10px] text-muted">{monthLabel(m.month)}</span>
+          <span>{compact.format(m.visits)}</span>
+        </span>
+      ))}
+      <span className={`font-semibold ${up ? "text-green-600" : "text-red-600"}`} title={`Son ay %${pct.toFixed(1)} ${up ? "artış" : "azalış"}`}>
+        {up ? "▲" : "▼"} %{pct.toFixed(1)}
+      </span>
     </div>
   );
 }
@@ -30,7 +37,6 @@ export function MarketCard({ kit }: { kit: KitView }) {
   const offers = [...kit.offers].sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
   const loading = kit.status === "running" && offers.length < 2;
   const traffic = kit.traffic;
-  const trafficPending = kit.status === "running";
 
   return (
     <Section title="Pazar kartı" subtitle="Ürün piyasada nerede duruyor? Farklı sitelerdeki fiyat ve stok.">
@@ -67,8 +73,8 @@ export function MarketCard({ kit }: { kit: KitView }) {
               <tr className="text-left text-muted border-b border-line">
                 <th className="py-2 font-medium">Site / satıcı</th>
                 {traffic && (
-                  <th className="py-2 font-medium text-right pr-6" title="SimilarWeb tahmini; sitenin tamamı, bu ürün değil">
-                    Aylık trafik <span className="text-xs font-normal">(tahmini)</span>
+                  <th className="py-2 font-medium text-right pr-6" title="Örnek (mock) veri: trafik API anahtarı olmadığı için üretildi. Sitenin tamamı, bu ürün değil.">
+                    Aylık trafik <span className="text-xs font-normal">(örnek veri)</span>
                   </th>
                 )}
                 <th className="py-2 font-medium text-right">Fiyat</th>
@@ -87,7 +93,7 @@ export function MarketCard({ kit }: { kit: KitView }) {
                     <td className="py-2 text-right pr-6 text-xs">
                       {(() => {
                         const d = domainForOffer(o);
-                        return <TrafficCell t={d ? traffic[d] : null} pending={trafficPending} />;
+                        return <TrafficCell t={d ? traffic[d] : null} />;
                       })()}
                     </td>
                   )}

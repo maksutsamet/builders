@@ -144,7 +144,7 @@ async function pickSameProduct(product: Product, links: { text: string; href: st
     task: `pick ${siteName}`,
     model: "fast",
     maxTokens: 200,
-    prompt: `Aradığımız ürün: "${product.name}" (marka: ${product.brand ?? "?"}, model: ${product.model ?? "?"}).
+    prompt: `Aradığımız ürün: "${product.name}" (marka: ${product.brand ?? "?"}, model: ${product.model ?? "?"}${product.price ? `, fiyatı yaklaşık ${product.price} TL` : ""}).
 ${siteName} arama sonuçlarından AYNI ürünü (aynı model, aynı kapasite/boyut; aksesuar, kılıf ya da farklı varyant değil) seç.
 Emin değilsen null döndür. Yanıt: {"index": numara ya da null}
 
@@ -230,6 +230,14 @@ export async function runPipeline(id: string) {
         step("reviews", "error", (e as Error).message),
       ),
     ]);
+    // Yanlış eşleşme koruması: girdi fiyatının 0,4–2,5 katı dışındaki teklifler büyük ihtimalle
+    // farklı ürün/varyant (ilk testte Airfryer 8.890 TL iken Hepsiburada'da 27.998 TL eşleşti).
+    if (product.price) {
+      const ref = product.price;
+      const before = kit.offers.length;
+      kit.offers = kit.offers.filter((o) => o.isInput || (o.price != null && o.price >= ref * 0.4 && o.price <= ref * 2.5));
+      if (kit.offers.length < before) console.log(`[market] ${before - kit.offers.length} uyumsuz fiyat elendi`);
+    }
     kit.market = summarizeMarket(kit.offers, product.price);
     await save();
 
@@ -329,7 +337,7 @@ async function findMarket(kit: Kit, product: Product, addSource: AddSource, step
     const r = await llmJson<{ offers: { seller: string; price: number | string; inStock?: boolean | null }[] }>({
       task: `offers ${ps.name}`,
       model: "fast",
-      maxTokens: 3_000,
+      maxTokens: 6_000,
       prompt: `${ps.name} fiyat karşılaştırma sayfası: "${product.name}". Sayfadaki satıcı/mağaza tekliflerini çıkar.
 JSON: {"offers": [{"seller": "mağaza/site adı (ör. Hepsiburada, Trendyol, Amazon, Vatan)", "price": TL sayı, "inStock": true/false/null}]}
 Sadece bu ürünün teklifleri; aksesuar ya da benzer ürünleri alma. En fazla 15 teklif, ucuzdan pahalıya.

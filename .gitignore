@@ -56,3 +56,6 @@ next-env.d.ts
 
 # env şablonu repoya girsin (anahtarsız)
 !.env.example
+
+# Scrape.do ham çıktıları (Drive teslimi için lokalde kalır, repo şişmesin)
+data/scrape-samples/

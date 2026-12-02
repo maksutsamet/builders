@@ -53,24 +53,32 @@ export async function llmJson<T>(opts: {
     { role: "system", content: SYSTEM_BASE + (opts.system ? "\n" + opts.system : "") },
     { role: "user", content: opts.prompt },
   ];
-  const t0 = Date.now();
-  let content: string | null | undefined;
-  try {
-    const res = await wiro().chat.completions.create({
+  // Çıkarım/eşleştirme gibi mekanik işlerde düşük akıl yürütme: ~2 kat hızlı, boş yanıt riski az
+  const reasoning = opts.model === "smart" ? "medium" : "low";
+  const call = (json: boolean, budget: number) =>
+    wiro().chat.completions.create({
       model,
       messages,
-      response_format: { type: "json_object" },
-      max_tokens: maxTokens,
+      ...(json ? { response_format: { type: "json_object" as const } } : {}),
+      max_tokens: budget,
+      reasoning_effort: reasoning,
       temperature: 0.3,
     });
-    content = res.choices[0]?.message?.content;
+
+  const t0 = Date.now();
+  let content: string | null | undefined;
+  let json = true;
+  try {
+    content = (await call(true, maxTokens)).choices[0]?.message?.content;
   } catch (e) {
     // Bazı modeller response_format desteklemiyor: düz metinle bir kez daha dene
     const status = (e as { status?: number }).status;
     if (status !== 400 && status !== 422) throw e;
-    const res = await wiro().chat.completions.create({ model, messages, max_tokens: maxTokens, temperature: 0.3 });
-    content = res.choices[0]?.message?.content;
+    json = false;
+    content = (await call(false, maxTokens)).choices[0]?.message?.content;
   }
+  // Bütçe akıl yürütmeye gittiyse bir kez, iki kat bütçeyle tekrar dene
+  if (!content) content = (await call(json, maxTokens * 2)).choices[0]?.message?.content;
   console.log(`[wiro] ${opts.task} model=${model} ${Date.now() - t0}ms`);
   if (!content) throw new Error(`Wiro boş yanıt döndü (${opts.task})`);
   return parseJsonLoose<T>(content);

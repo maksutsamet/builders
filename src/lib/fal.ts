@@ -1,0 +1,95 @@
+// fal istemcisi: ürünün gerçek fotoğrafından kullanım sahnesi (image edit)
+// ve o sahneden 5–8 sn video (image-to-video). Kuyruk API'si kullanılır:
+// submit → status → result. Böylece uzun video işi sunucu fonksiyonunu bloklamaz,
+// ilerleme her status sorgusunda ekrana yansır.
+import { fal } from "@fal-ai/client";
+
+let configured = false;
+function client() {
+  if (!process.env.FAL_KEY) throw new Error("FAL_KEY tanımlı değil");
+  if (!configured) {
+    fal.config({ credentials: process.env.FAL_KEY });
+    configured = true;
+  }
+  return fal;
+}
+
+export const IMAGE_MODEL = () => process.env.FAL_IMAGE_MODEL || "fal-ai/nano-banana-pro/edit";
+export const VIDEO_MODEL = () => process.env.FAL_VIDEO_MODEL || "fal-ai/kling-video/v2.5-turbo/pro/image-to-video";
+
+type AnyInput = Record<string, unknown>;
+// Endpoint ID'leri env'den geldiği için SDK'nın tipli endpoint haritası yerine gevşek imza
+type LooseQueue = {
+  submit(id: string, o: { input: AnyInput }): Promise<{ request_id: string; queue_position?: number }>;
+  status(id: string, o: { requestId: string; logs?: boolean }): Promise<{ status: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED"; queue_position?: number; error?: string }>;
+  result(id: string, o: { requestId: string }): Promise<{ data: AnyInput }>;
+};
+const queue = () => client().queue as unknown as LooseQueue;
+
+/** Modele göre image-edit girdisi. Ürün birebir korunur, sadece ortam değişir. */
+function imageInput(model: string, imageUrl: string, prompt: string): AnyInput {
+  if (/kontext|seededit|qwen-image-edit(?!-plus)/.test(model)) return { prompt, image_url: imageUrl };
+  return { prompt, image_urls: [imageUrl], num_images: 1, aspect_ratio: "1:1", output_format: "png" };
+}
+
+/** Modele göre image-to-video girdisi. */
+function videoInput(model: string, imageUrl: string, prompt: string): AnyInput {
+  if (model.includes("veo")) return { prompt, image_url: imageUrl, duration: "8s", generate_audio: false, resolution: "720p" };
+  if (model.includes("kling"))
+    return {
+      prompt,
+      image_url: imageUrl,
+      duration: "5",
+      negative_prompt: "deformed product, changed logo, extra buttons, extra parts, text, watermark, blur",
+    };
+  if (model.includes("hailuo") || model.includes("minimax")) return { prompt, image_url: imageUrl, duration: "6" };
+  return { prompt, image_url: imageUrl, duration: "5" };
+}
+
+export async function submitImage(imageUrl: string, prompt: string) {
+  const model = IMAGE_MODEL();
+  const r = await queue().submit(model, { input: imageInput(model, imageUrl, prompt) });
+  return { model, requestId: r.request_id, queuePosition: r.queue_position ?? null };
+}
+
+export async function submitVideo(imageUrl: string, prompt: string) {
+  const model = VIDEO_MODEL();
+  const r = await queue().submit(model, { input: videoInput(model, imageUrl, prompt) });
+  return { model, requestId: r.request_id, queuePosition: r.queue_position ?? null };
+}
+
+export async function jobStatus(model: string, requestId: string) {
+  return queue().status(model, { requestId, logs: false });
+}
+
+/** Tamamlanmış işin çıktısındaki ilk görsel/video URL'si. */
+export async function jobResultUrl(model: string, requestId: string): Promise<string> {
+  const { data } = await queue().result(model, { requestId });
+  const d = data as { images?: { url: string }[]; image?: { url: string }; video?: { url: string } };
+  const url = d.video?.url || d.images?.[0]?.url || d.image?.url;
+  if (!url) throw new Error("fal çıktısında URL yok: " + JSON.stringify(data).slice(0, 200));
+  return url;
+}
+
+/**
+ * Ürün fotoğrafını sunucuda indirip fal storage'a yükler.
+ * Pazaryeri CDN'leri fal'ın sunucularından gelen isteği engelleyebildiği için doğrudan URL vermek yerine.
+ */
+export async function uploadSourceImage(imageUrl: string): Promise<string> {
+  const headers = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36",
+    Accept: "image/avif,image/webp,image/png,image/jpeg,*/*",
+    Referer: new URL(imageUrl).origin + "/",
+  };
+  let res = await fetch(imageUrl, { headers, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  if ((!res || !res.ok) && process.env.SCRAPEDO_TOKEN) {
+    // CDN engellerse scrape.do üzerinden çek
+    const p = new URLSearchParams({ token: process.env.SCRAPEDO_TOKEN, url: imageUrl, super: "true", geoCode: "tr" });
+    res = await fetch(`https://api.scrape.do/?${p}`, { signal: AbortSignal.timeout(40_000) }).catch(() => null);
+  }
+  if (!res || !res.ok) throw new Error(`Ürün görseli indirilemedi (${res?.status ?? "ağ hatası"})`);
+  const type = res.headers.get("content-type") || "image/jpeg";
+  if (!type.startsWith("image/")) throw new Error("Ürün görseli bir resim değil: " + type);
+  const blob = new Blob([await res.arrayBuffer()], { type });
+  return client().storage.upload(blob);
+}

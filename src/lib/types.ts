@@ -1,0 +1,147 @@
+// Satış Kiti'nin veri modeli. Dashboard, PDF ve API aynı tipleri kullanır.
+
+export type StepId = "read" | "sources" | "reviews" | "voice" | "copy";
+export type StepStatus = "pending" | "running" | "done" | "error" | "skipped";
+
+export interface Step {
+  id: StepId;
+  label: string;
+  sponsors: string[]; // bu adımda çalışan sponsor(lar): "Scrape.do", "Wiro", "fal"
+  status: StepStatus;
+  startedAt?: number;
+  endedAt?: number;
+  note?: string; // "3 site bulundu", hata mesajı vb.
+}
+
+/** Bir sitedeki fiyat/stok kaydı (pazar kartı satırı). */
+export interface Offer {
+  site: string; // "Trendyol", "Akakçe · Hepsiburada" ...
+  seller?: string;
+  price: number | null;
+  currency: string;
+  inStock: boolean | null;
+  url: string; // kaynak izi: bu bilginin geldiği sayfa
+  isInput?: boolean; // kullanıcının verdiği link mi
+}
+
+/** Yorum metni. KVKK: yorumcu adı/profili hiçbir zaman tutulmaz. */
+export interface Review {
+  text: string;
+  rating?: number | null;
+  sourceId: string; // Source.id
+}
+
+export interface QAItem {
+  question: string;
+  answer?: string;
+  sourceId: string;
+}
+
+export interface Source {
+  id: string; // "S1", "S2" ...
+  url: string;
+  label: string; // "Trendyol yorum sayfası"
+  kind: "product" | "reviews" | "market" | "search";
+  fetchedAt: number;
+}
+
+export interface Product {
+  name: string;
+  brand?: string;
+  model?: string;
+  category?: string;
+  price: number | null;
+  currency: string;
+  inStock: boolean | null;
+  imageUrl?: string;
+  rating?: number | null;
+  reviewCount?: number | null;
+  features: string[]; // sayfada yazan gerçek özellikler (görsel/metin bunların dışına çıkamaz)
+  searchQuery: string; // diğer sitelerde arama için kısa ad
+  site: string;
+  url: string;
+}
+
+export interface Insight {
+  title: string;
+  detail: string;
+  mentions: number; // kaç yorumda geçiyor (yaklaşık)
+  quote?: string; // kısa, anonim alıntı
+  sourceIds: string[];
+}
+
+export interface VoiceOfCustomer {
+  praised: Insight[]; // en çok övülen 3 özellik
+  complaints: Insight[]; // en çok şikâyet edilen 3 konu = vazgeçme sebepleri
+  questions: { question: string; answer: string; mentions: number; sourceIds: string[] }[];
+  summary: string;
+}
+
+export interface MarketSummary {
+  min: number | null;
+  max: number | null;
+  median: number | null;
+  inputPrice: number | null;
+  position: "alt" | "orta" | "üst" | "tek" | "bilinmiyor";
+  positionPct: number | null; // 0 = en ucuz, 100 = en pahalı
+  comment: string; // AI yorumu: "aralığın üst ucundasın" (karar satıcıda)
+}
+
+export interface PageCopy {
+  title: string;
+  shortDescription: string;
+  bullets: string[];
+  objections: { complaint: string; answer: string }[]; // her vazgeçme sebebine bir cevap
+  faq: { question: string; answer: string }[];
+}
+
+export type MediaStatus = "pending" | "queued" | "running" | "done" | "error" | "skipped";
+
+export interface MediaJob {
+  status: MediaStatus;
+  model?: string;
+  requestId?: string;
+  url?: string;
+  queuePosition?: number | null;
+  startedAt?: number;
+  endedAt?: number;
+  lastCheckAt?: number;
+  error?: string;
+}
+
+/** fal tarafı ayrı bir anahtarda tutulur; pipeline ile status polling aynı objeyi ezmesin. */
+export interface MediaState {
+  sourceImageUrl?: string; // ürünün gerçek fotoğrafı (fal storage'a yüklenmiş kopyası)
+  originalImageUrl?: string;
+  scene?: string; // seçilen sahne
+  sceneReason?: string; // "Yorumlarda taşınabilirlik övülüyor"
+  imagePrompt?: string;
+  videoPrompt?: string;
+  image: MediaJob;
+  video: MediaJob;
+}
+
+export type JobStatus = "running" | "done" | "error";
+
+export interface Kit {
+  id: string;
+  inputUrl: string;
+  createdAt: number;
+  updatedAt: number;
+  status: JobStatus;
+  error?: string;
+  steps: Step[];
+  product?: Product;
+  offers: Offer[];
+  market?: MarketSummary;
+  reviews: Review[];
+  qa: QAItem[];
+  voice?: VoiceOfCustomer;
+  copy?: PageCopy;
+  sources: Source[];
+}
+
+/** API'nin döndürdüğü birleşik görünüm. */
+export interface KitView extends Kit {
+  media: MediaState;
+}

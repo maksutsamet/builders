@@ -3,6 +3,7 @@
 import path from "node:path";
 import { Document, Font, Image, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { Insight, KitView } from "./types";
+import { AD_TYPE_LABEL } from "./constants";
 
 const fontDir = path.join(process.cwd(), "public", "fonts");
 Font.register({
@@ -198,14 +199,39 @@ export function KitPdf({ kit, kitUrl, images }: { kit: KitView; kitUrl: string; 
           </>
         )}
 
+        {/* Reklam önerileri (yoksa bölüm hiç basılmaz) */}
+        {kit.ads && (
+          <>
+            <Text style={s.h2}>Reklam önerileri</Text>
+            <Text style={{ marginBottom: 6 }}>{kit.ads.summary}</Text>
+            {kit.ads.items.map((it, i) => (
+              <View key={i} style={s.box} wrap={false}>
+                <Text style={[s.small, { color: C.accent, fontWeight: 600 }]}>{AD_TYPE_LABEL[it.type]}</Text>
+                <Text style={{ fontWeight: 600 }}>{it.title}</Text>
+                <Text>{it.recommendation}</Text>
+                <Text style={s.muted}>Neden: {it.reason}</Text>
+                {it.evidence.map((e) => (
+                  <Text key={e.id} style={s.small}>
+                    “{e.text}” {e.rating ? `(${e.rating}/5) ` : ""}
+                    <SourceRefs ids={[e.sourceId]} kit={kit} />
+                  </Text>
+                ))}
+              </View>
+            ))}
+          </>
+        )}
+
         {/* Görsel ve video */}
-        <Text style={s.h2}>Ürün görseli ve videosu</Text>
+        <Text style={s.h2} minPresenceAhead={240}>
+          Ürün görseli ve videosu
+        </Text>
         {kit.media.scene ? (
           <Text style={[s.muted, { marginBottom: 6 }]}>
             Sahne: {kit.media.scene}. {kit.media.sceneReason}
           </Text>
         ) : null}
-        <View style={[s.row, { gap: 12 }]}>
+        {/* wrap={false}: reklam bölümü sayfayı doldurunca görsel ikiye bölünmesin, bütün olarak sonraki sayfaya geçsin */}
+        <View style={[s.row, { gap: 12 }]} wrap={false}>
           {images.scene ? (
             <View style={{ width: 230 }}>
               <Image src={images.scene} style={{ width: 230, height: 230, objectFit: "cover", borderRadius: 6 }} />

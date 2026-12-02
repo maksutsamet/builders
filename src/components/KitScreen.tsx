@@ -9,6 +9,7 @@ import { ProductHeader } from "./kit/ProductHeader";
 import { MarketCard } from "./kit/MarketCard";
 import { VoiceCard } from "./kit/VoiceCard";
 import { CopyCard } from "./kit/CopyCard";
+import { AdsCard } from "./kit/AdsCard";
 import { SourcesCard } from "./kit/SourcesCard";
 
 const busy = (s?: string) => ["pending", "queued", "running"].includes(s ?? "done");
@@ -90,6 +91,7 @@ export function KitScreen({ id }: { id: string }) {
             <MarketCard kit={kit} />
             <VoiceCard kit={kit} />
             <CopyCard kit={kit} />
+            <AdsCard kit={kit} />
             <SourcesCard kit={kit} />
           </>
         )}

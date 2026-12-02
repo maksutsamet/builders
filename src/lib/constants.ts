@@ -1,4 +1,15 @@
 // İstemci ve sunucunun ortak kullandığı sabitler.
+import type { AdType } from "./types";
+
+/** Reklam önerisi tiplerinin ekran/PDF etiketi. */
+export const AD_TYPE_LABEL: Record<AdType, string> = {
+  kitle: "Kitle",
+  segment: "Segment",
+  reklam_turu: "Reklam türü",
+  mesaj: "Mesaj",
+  konum: "Konum",
+  zamanlama: "Zamanlama",
+};
 
 // fal işlerinin tahmini süreleri (ms). İlerleme çubuğu bunlara göre dolar.
 // Model süreleri ölçüldükçe güncelle.
@@ -13,4 +24,5 @@ export const STEP_DEFS = [
   { id: "reviews", label: "Yorumlar toplanıyor", sponsors: ["Scrape.do", "Wiro"] },
   { id: "voice", label: "Müşteri sesi analizi", sponsors: ["Wiro"] },
   { id: "copy", label: "Ürün sayfası metni", sponsors: ["Wiro"] },
+  { id: "ads", label: "Reklam önerileri", sponsors: ["Wiro"] },
 ] as const;

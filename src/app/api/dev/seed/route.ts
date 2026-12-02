@@ -30,6 +30,7 @@ export async function GET(req: Request) {
       { id: "reviews", label: "Yorumlar toplanıyor", sponsors: ["Scrape.do", "Wiro"], status: "done", startedAt: now - 80_000, endedAt: now - 45_000, note: "42 yorum" },
       { id: "voice", label: "Müşteri sesi analizi", sponsors: ["Wiro"], status: "done", startedAt: now - 45_000, endedAt: now - 30_000 },
       { id: "copy", label: "Ürün sayfası metni", sponsors: ["Wiro"], status: "done", startedAt: now - 30_000, endedAt: now - 15_000 },
+      { id: "ads", label: "Reklam önerileri", sponsors: ["Wiro"], status: "done", startedAt: now - 30_000, endedAt: now - 18_000, note: "4 öneri" },
     ],
     product: {
       name: "JBL Flip 6 Taşınabilir Bluetooth Hoparlör Siyah",
@@ -79,6 +80,40 @@ export async function GET(req: Request) {
       bullets: ["IP67 su ve toz geçirmez", "12 saate kadar çalma süresi", "PartyBoost ile ikinci hoparlöre stereo bağlantı"],
       objections: [{ complaint: "Bas yetersiz", answer: "Uygulamadaki ekolayzırla bas artırılabilir; kapalı alanda daha dolgun duyulur." }],
       faq: [{ question: "Mikrofonu var mı?", answer: "Hayır. Flip 6 müzik odaklıdır, telefon görüşmesi desteklemez." }],
+    },
+    // Örnek: bu ürün mevsimsel sayılmadığı için "zamanlama" yerine yaz kullanım bağlamı "konum"da; segment yok.
+    ads: {
+      summary: "Küçük gövdeden gelen güçlü ses ve suya dayanıklılığı, gerçek kullanım anında göster.",
+      items: [
+        {
+          type: "reklam_turu",
+          title: "Havuz kenarında 15 sn video",
+          recommendation: "Instagram Reels ve TikTok'ta hoparlörün havuz kenarında çaldığı, suya düşüp çalmaya devam ettiği 15 sn'lik bir video yayınla.",
+          reason: "Yorumlarda suya dayanıklılık 11 kez övülüyor ve bu fayda ancak gösterilince inandırıcı.",
+          evidence: [{ id: "Y4", text: "Havuza düştü, hiçbir şey olmadı", rating: 5, sourceId: "S3" }],
+        },
+        {
+          type: "mesaj",
+          title: "Odayı dolduran küçük hoparlör",
+          recommendation: "Ana vaat: \"Küçük ama odayı dolduruyor.\" Bas konusunu abartma; uygulamadaki ekolayzırdan artırılabildiğini ekle.",
+          reason: "En çok övülen tema ses gücü, en büyük çekince bas seviyesi.",
+          evidence: [{ id: "Y1", text: "Küçük ama odayı dolduruyor", rating: 5, sourceId: "S3" }],
+        },
+        {
+          type: "reklam_turu",
+          title: "Modeliyle arayanlara alışveriş reklamı",
+          recommendation: "\"JBL Flip 6\" diye arayanlara Google Alışveriş ve pazaryeri içi sponsorlu ürün reklamı ver; stokta olduğunu öne çıkar.",
+          reason: "Ürün modeliyle aranıyor ve fiyatın medyanın biraz üstünde; stok bilgisi farkı kapatabilir.",
+          evidence: [],
+        },
+        {
+          type: "kitle",
+          title: "Havuz, kamp ve plaj sevenler",
+          recommendation: "Kamp, plaj ve açık hava etkinliklerine ilgi duyanları hedefle; reklamda çanta askısıyla taşıma anını göster.",
+          reason: "Yorumlarda dış mekân kullanımı ve taşınabilirlik öne çıkıyor.",
+          evidence: [],
+        },
+      ],
     },
   };
   await kvSet(`kit:${id}`, kit);

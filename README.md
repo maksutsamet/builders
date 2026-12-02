@@ -28,14 +28,20 @@ link ──► Scrape.do (render+super+geoCode=tr) ──► cheerio sadeleştir
           │          fal: image edit → image-to-video         Trendyol/Hepsiburada yorumları
           │          (kuyrukta, analizi beklemez)                          │
           │                                                                ▼
-          └──────────────────────────────────────────────► Wiro: müşteri sesi → ürün sayfası metni
+          └──────────────────────────────────────────────► Wiro: müşteri sesi
+                                                                           │
+                                                          ┌────────────────┴────────────────┐
+                                                          ▼                                 ▼
+                                               Wiro: ürün sayfası metni      Wiro: reklam önerileri
+                                                          └────────────────┬────────────────┘
                                                                            │
                                                              /kit/[id] dashboard + PDF
 ```
 
 | Dosya | Görev |
 |---|---|
-| `src/lib/pipeline.ts` | Ajan hattı: 5 adım, kaynak izi, fiyat konumu |
+| `src/lib/pipeline.ts` | Ajan hattı: 6 adım, kaynak izi, fiyat konumu |
+| `src/lib/ads.ts` | Reklam önerileri: detaylı prompt, şema doğrulama, 1 tekrar deneme ([docs/REKLAM_ONERI_OZELLIGI.md](docs/REKLAM_ONERI_OZELLIGI.md)) |
 | `src/lib/scrape.ts` | Scrape.do istemcisi |
 | `src/lib/html.ts` | HTML → LLM için kompakt metin (meta, JSON-LD, görseller) |
 | `src/lib/llm.ts` | Wiro (OpenAI uyumlu) JSON çağrıları |

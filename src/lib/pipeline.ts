@@ -7,6 +7,7 @@
 //   3. reviews  Ürünün yorum sayfası + yorumu az olan sitelerde Trendyol/Hepsiburada'dan yorumlar.
 //   4. voice    Övülen 3 özellik, 3 vazgeçme sebebi, sık sorulan sorular (kaynaklı).
 //   5. copy     Müşteri sesine göre başlık, açıklama, itiraz cevapları, SSS + fiyat yorumu.
+//   6. ads      Reklam önerileri (ads.ts): ürüne göre 3–6 öneri, copy ile paralel; hata verirse gizlenir.
 import { cleanHtml, pageForLlm, type CleanPage } from "./html";
 import { llmJson } from "./llm";
 import { scrapeWithFallback } from "./scrape";
@@ -15,6 +16,7 @@ import { kvGet, kvSet } from "./store";
 import { emptyMedia, failMedia, saveMedia, startImageJob } from "./media";
 import { uploadSourceImage } from "./fal";
 import { STEP_DEFS } from "./constants";
+import { generateAdRecommendations } from "./ads";
 import type { Kit, MarketSummary, Offer, PageCopy, Product, QAItem, Review, Source, StepId, StepStatus, VoiceOfCustomer } from "./types";
 
 const kitKey = (id: string) => `kit:${id}`;
@@ -254,12 +256,29 @@ export async function runPipeline(id: string) {
       await step("voice", "done", `${kit.reviews.length} yorum, ${kit.qa.length} soru analiz edildi`);
     }
 
-    // ---- 5. Ürün sayfası metni ------------------------------------------
-    await step("copy", "running");
-    const { copy, priceComment } = await writeCopy(kit);
-    kit.copy = copy;
-    if (kit.market) kit.market.comment = priceComment;
-    await step("copy", "done");
+    // ---- 5 + 6. Ürün sayfası metni ve reklam önerileri paralel -------------
+    // İkisi de sadece müşteri sesine bağlı. Reklam adımı hata verirse kendi içinde yakalanır:
+    // kit.ads boş kalır, kart gizlenir, kitin geri kalanı etkilenmez.
+    await Promise.all([
+      (async () => {
+        await step("copy", "running");
+        const { copy, priceComment } = await writeCopy(kit);
+        kit.copy = copy;
+        if (kit.market) kit.market.comment = priceComment;
+        await step("copy", "done");
+      })(),
+      (async () => {
+        if (!kit.voice) return step("ads", "skipped", "Yorum analizi olmadan öneri üretilmez");
+        await step("ads", "running");
+        try {
+          kit.ads = await generateAdRecommendations(kit);
+          await step("ads", "done", `${kit.ads.items.length} öneri`);
+        } catch (e) {
+          console.warn("[ads]", (e as Error).message);
+          await step("ads", "error", "Öneriler üretilemedi, bölüm gizlendi");
+        }
+      })(),
+    ]);
 
     await mediaTask;
     kit.status = "done";

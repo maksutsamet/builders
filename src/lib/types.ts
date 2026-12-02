@@ -1,6 +1,6 @@
 // Satış Kiti'nin veri modeli. Dashboard, PDF ve API aynı tipleri kullanır.
 
-export type StepId = "read" | "sources" | "reviews" | "voice" | "copy";
+export type StepId = "read" | "sources" | "reviews" | "voice" | "copy" | "ads";
 export type StepStatus = "pending" | "running" | "done" | "error" | "skipped";
 
 export interface Step {
@@ -95,6 +95,30 @@ export interface PageCopy {
   faq: { question: string; answer: string }[];
 }
 
+/** Reklam önerisi tipi. Ürüne göre sadece anlamlı olanlar gelir (sabit şablon değil). */
+export type AdType = "kitle" | "segment" | "reklam_turu" | "mesaj" | "konum" | "zamanlama";
+
+/** Öneriyi destekleyen yorum. Metin modelden değil, toplanan yorumun kendisinden gelir. */
+export interface AdEvidence {
+  id: string; // "Y12": analizde yoruma verilen ID
+  text: string;
+  rating?: number | null;
+  sourceId: string;
+}
+
+export interface AdRecommendation {
+  type: AdType;
+  title: string;
+  recommendation: string;
+  reason: string;
+  evidence: AdEvidence[];
+}
+
+export interface AdPlan {
+  summary: string; // reklamın ana fikri, tek cümle
+  items: AdRecommendation[]; // 3–6 öneri
+}
+
 export type MediaStatus = "pending" | "queued" | "running" | "done" | "error" | "skipped";
 
 export interface MediaJob {
@@ -140,6 +164,7 @@ export interface Kit {
   qa: QAItem[];
   voice?: VoiceOfCustomer;
   copy?: PageCopy;
+  ads?: AdPlan; // yoksa (hata/eski kit) bölüm gizlenir
   sources: Source[];
 }
 

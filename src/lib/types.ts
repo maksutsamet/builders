@@ -24,6 +24,14 @@ export interface Offer {
   isInput?: boolean; // kullanıcının verdiği link mi
 }
 
+/** SimilarWeb aylık ziyaret TAHMİNİ (domain düzeyinde; ürün/mağaza düzeyinde değil). */
+export interface SiteTraffic {
+  domain: string;
+  monthlyVisits: number | null; // son ay
+  months: { month: string; visits: number }[]; // "YYYY-MM", eskiden yeniye
+  url: string; // kaynak izi: SimilarWeb sayfası
+}
+
 /** Yorum metni. KVKK: yorumcu adı/profili hiçbir zaman tutulmaz. */
 export interface Review {
   text: string;
@@ -41,7 +49,7 @@ export interface Source {
   id: string; // "S1", "S2" ...
   url: string;
   label: string; // "Trendyol yorum sayfası"
-  kind: "product" | "reviews" | "market" | "search";
+  kind: "product" | "reviews" | "market" | "search" | "traffic";
   fetchedAt: number;
 }
 
@@ -165,6 +173,8 @@ export interface Kit {
   voice?: VoiceOfCustomer;
   copy?: PageCopy;
   ads?: AdPlan; // yoksa (hata/eski kit) bölüm gizlenir
+  /** domain → SimilarWeb aylık trafik (tahmini). null = denendi, veri yok. */
+  traffic?: Record<string, SiteTraffic | null>;
   sources: Source[];
 }
 

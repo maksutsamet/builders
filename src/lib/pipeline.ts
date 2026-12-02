@@ -17,6 +17,7 @@ import { emptyMedia, failMedia, saveMedia, startImageJob } from "./media";
 import { uploadSourceImage } from "./fal";
 import { STEP_DEFS } from "./constants";
 import { generateAdRecommendations } from "./ads";
+import { domainForOffer, getSiteTraffic, trafficEnabled } from "./traffic";
 import type { Kit, MarketSummary, Offer, PageCopy, Product, QAItem, Review, Source, StepId, StepStatus, VoiceOfCustomer } from "./types";
 
 const kitKey = (id: string) => `kit:${id}`;
@@ -247,6 +248,11 @@ export async function runPipeline(id: string) {
     kit.market = summarizeMarket(kit.offers, product.price);
     await save();
 
+    // ---- SimilarWeb trafik (Firecrawl): teklif satırlarının siteleri için, analizle paralel ----
+    const trafficTask = withTimeout(collectTraffic(kit, addSource, save), 70_000, "Trafik").catch((e) =>
+      console.warn("[traffic]", (e as Error).message),
+    );
+
     // ---- 4. Müşteri sesi -------------------------------------------------
     await step("voice", "running");
     if (kit.reviews.length === 0 && kit.qa.length === 0) {
@@ -280,7 +286,7 @@ export async function runPipeline(id: string) {
       })(),
     ]);
 
-    await mediaTask;
+    await Promise.all([mediaTask, trafficTask]);
     kit.status = "done";
     await save();
   } catch (e) {
@@ -464,6 +470,25 @@ async function collectReviews(
   await Promise.all(tasks);
   const total = kit.reviews.length;
   await step("reviews", total > 0 ? "done" : "error", total > 0 ? `${total} yorum · ${notes.join(" · ")}` : "Yorum bulunamadı");
+}
+
+// ---------------------------------------------------------------------------
+// SimilarWeb aylık trafik: her teklifin sitesi için bir kez (aynı domain tekrar çekilmez)
+
+async function collectTraffic(kit: Kit, addSource: AddSource, save: () => Promise<void>) {
+  if (!trafficEnabled()) return;
+  const domains = [...new Set(kit.offers.map(domainForOffer).filter((d): d is string => !!d))].slice(0, 12);
+  if (!domains.length) return;
+  kit.traffic = {};
+  await Promise.all(
+    domains.map(async (d) => {
+      const t = await getSiteTraffic(d);
+      kit.traffic![d] = t;
+      if (t) addSource({ url: t.url, label: `SimilarWeb · ${d}`, kind: "traffic" });
+      await save();
+    }),
+  );
+  console.log(`[traffic] ${Object.values(kit.traffic).filter(Boolean).length}/${domains.length} domain`);
 }
 
 // ---------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 import type { KitView } from "@/lib/types";
 import { Section } from "./ui";
 
-const KIND = { product: "Ürün sayfası", reviews: "Yorumlar", market: "Fiyat karşılaştırma", search: "Arama" };
+const KIND = { product: "Ürün sayfası", reviews: "Yorumlar", market: "Fiyat karşılaştırma", search: "Arama", traffic: "Trafik (SimilarWeb)" };
 
 export function SourcesCard({ kit }: { kit: KitView }) {
   if (!kit.sources.length) return null;

@@ -1,7 +1,27 @@
 "use client";
 // Pazar kartı: site/fiyat/stok tablosu + "sen buradasın" fiyat aralığı çubuğu.
-import type { KitView } from "@/lib/types";
+import type { KitView, SiteTraffic } from "@/lib/types";
+import { domainForOffer } from "@/lib/traffic";
 import { Section, Skeleton, tl } from "./ui";
+
+const compact = new Intl.NumberFormat("tr-TR", { notation: "compact", maximumFractionDigits: 1 });
+const monthLabel = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString("tr-TR", { month: "short" });
+
+/** SimilarWeb aylık ziyaret tahmini: son ay büyük, aylar altta küçük. */
+function TrafficCell({ t, pending }: { t: SiteTraffic | null | undefined; pending: boolean }) {
+  if (t === undefined) return <span className="text-muted">{pending ? "…" : "—"}</span>;
+  if (!t || t.monthlyVisits == null) return <span className="text-muted">—</span>;
+  return (
+    <div title={`${t.domain} · SimilarWeb tahmini`}>
+      <div className="tabular-nums">~{compact.format(t.monthlyVisits)}/ay</div>
+      {t.months.length > 1 && (
+        <div className="text-[11px] text-muted tabular-nums whitespace-nowrap">
+          {t.months.slice(-3).map((m) => `${monthLabel(m.month)} ${compact.format(m.visits)}`).join(" · ")}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const POS_TEXT = { alt: "Aralığın alt ucundasın", orta: "Aralığın ortasındasın", üst: "Aralığın üst ucundasın", tek: "Tek fiyat bulundu", bilinmiyor: "" };
 
@@ -9,6 +29,8 @@ export function MarketCard({ kit }: { kit: KitView }) {
   const m = kit.market;
   const offers = [...kit.offers].sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
   const loading = kit.status === "running" && offers.length < 2;
+  const traffic = kit.traffic;
+  const trafficPending = kit.status === "running";
 
   return (
     <Section title="Pazar kartı" subtitle="Ürün piyasada nerede duruyor? Farklı sitelerdeki fiyat ve stok.">
@@ -44,6 +66,11 @@ export function MarketCard({ kit }: { kit: KitView }) {
             <thead>
               <tr className="text-left text-muted border-b border-line">
                 <th className="py-2 font-medium">Site / satıcı</th>
+                {traffic && (
+                  <th className="py-2 font-medium text-right pr-6" title="SimilarWeb tahmini; sitenin tamamı, bu ürün değil">
+                    Aylık trafik <span className="text-xs font-normal">(tahmini)</span>
+                  </th>
+                )}
                 <th className="py-2 font-medium text-right">Fiyat</th>
                 <th className="py-2 font-medium pl-6">Stok</th>
                 <th className="py-2 font-medium text-right">Kaynak</th>
@@ -56,6 +83,14 @@ export function MarketCard({ kit }: { kit: KitView }) {
                     {o.site} {o.isInput && <span className="text-xs text-accent ml-1">(senin linkin)</span>}
                     {o.seller && <span className="text-xs text-muted ml-1">{o.seller}</span>}
                   </td>
+                  {traffic && (
+                    <td className="py-2 text-right pr-6 text-xs">
+                      {(() => {
+                        const d = domainForOffer(o);
+                        return <TrafficCell t={d ? traffic[d] : null} pending={trafficPending} />;
+                      })()}
+                    </td>
+                  )}
                   <td className="py-2 text-right tabular-nums">{tl(o.price)}</td>
                   <td className={`py-2 pl-6 ${o.inStock === false ? "text-warn" : ""}`}>
                     {o.inStock == null ? "—" : o.inStock ? "Var" : "Yok"}

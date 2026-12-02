@@ -1,69 +1,61 @@
-import Image from "next/image";
+// Başlangıç ekranı: link input'u + üç soruyu anlatan kartlar.
+import { TopBar } from "@/components/Brand";
+import { KitForm } from "@/components/KitForm";
+
+const CARDS = [
+  {
+    tag: "Pazar",
+    q: "Ürünün piyasada nerede duruyor?",
+    a: "Farklı sitelerdeki fiyat ve stok, fiyat aralığı ve senin bu aralıktaki yerin.",
+  },
+  {
+    tag: "Müşteri",
+    q: "Müşteri neyi önemsiyor, neden vazgeçiyor?",
+    a: "En çok övülen 3 özellik, 3 vazgeçme sebebi ve en çok sorulan sorular. Hepsi kaynak linkiyle.",
+  },
+  {
+    tag: "İçerik",
+    q: "Sayfan nasıl daha çok satar?",
+    a: "Müşteri sesine göre yazılmış başlık ve açıklama, ürünün gerçek fotoğrafından sahne görseli ve video.",
+  },
+];
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <>
+      <TopBar />
+      <main className="mx-auto max-w-6xl w-full px-5 pt-16 pb-24">
+        <p className="text-sm text-muted mb-4">Pazaryerinde satış yapan KOBİ&apos;ler için</p>
+        <h1 className="font-display text-4xl sm:text-6xl font-bold max-w-3xl leading-[1.05]">
+          Ürün linkini yapıştır, <span className="text-accent">satışa hazır kiti</span> al.
+        </h1>
+        <p className="mt-5 text-lg text-muted max-w-2xl">
+          Aynı ürünü onlarca satıcı aynı stüdyo fotoğrafı ve aynı üretici metniyle satıyor. Ajanımız webdeki fiyat, stok ve müşteri
+          yorumlarını canlı toplar, sayfanı rakiplerinden farklılaştıracak içeriği üretir.
+        </p>
+
+        <div className="mt-10 max-w-3xl">
+          <KitForm />
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        <div className="mt-16 grid sm:grid-cols-3 gap-4">
+          {CARDS.map((c, i) => (
+            <div key={c.tag} className="rounded-2xl bg-card border border-line p-5">
+              <div className="flex items-center gap-2 text-xs font-medium text-muted">
+                <span className="grid place-items-center size-5 rounded-full bg-ink text-paper">{i + 1}</span>
+                {c.tag}
+              </div>
+              <h3 className="font-display text-lg font-semibold mt-3">{c.q}</h3>
+              <p className="text-sm text-muted mt-2">{c.a}</p>
+            </div>
+          ))}
         </div>
+
+        <p className="mt-10 text-xs text-muted">
+          Veri istek anında Scrape.do ile toplanır, Wiro ile analiz edilir, görsel ve video fal ile üretilir. Yorumcu adı ya da profil
+          bilgisi toplanmaz.
+        </p>
       </main>
-    </div>
+    </>
   );
 }

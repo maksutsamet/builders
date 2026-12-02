@@ -210,7 +210,6 @@ export function KitPdf({ kit, kitUrl, images }: { kit: KitView; kitUrl: string; 
           </>
         )}
 
-<<<<<<< Updated upstream
         {/* Reklam önerileri (yoksa bölüm hiç basılmaz) */}
         {kit.ads && (
           <>
@@ -237,11 +236,6 @@ export function KitPdf({ kit, kitUrl, images }: { kit: KitView; kitUrl: string; 
         <Text style={s.h2} minPresenceAhead={240}>
           Ürün görseli ve videosu
         </Text>
-=======
-        {/* Görsel ve video: kapak görseli ile video linki aynı sayfada kalsın (wrap={false}) */}
-        <View wrap={false}>
-        <Text style={s.h2}>Ürün görseli ve videosu</Text>
->>>>>>> Stashed changes
         {kit.media.scene ? (
           <Text style={[s.muted, { marginBottom: 6 }]}>
             Sahne: {kit.media.scene}. {kit.media.sceneReason}
@@ -273,7 +267,6 @@ export function KitPdf({ kit, kitUrl, images }: { kit: KitView; kitUrl: string; 
               Kitin canlı sayfası
             </Link>
           </View>
-        </View>
         </View>
 
         {/* Kaynak izi */}

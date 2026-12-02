@@ -51,7 +51,12 @@ export function MarketCard({ kit }: { kit: KitView }) {
             {m.positionPct != null && (
               <div className="absolute -top-1.5" style={{ left: `calc(${m.positionPct}% - 10px)` }}>
                 <div className="size-5 rounded-full bg-ink border-4 border-card shadow" />
-                <div className="absolute top-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs font-semibold">
+                {/* Uçlarda ortalanmış etiket kartın dışına taşıyordu: solda sağa, sağda sola açılır */}
+                <div
+                  className={`absolute top-6 whitespace-nowrap text-xs font-semibold ${
+                    m.positionPct <= 15 ? "left-0" : m.positionPct >= 85 ? "right-0" : "left-1/2 -translate-x-1/2"
+                  }`}
+                >
                   Sen buradasın · {tl(m.inputPrice)}
                 </div>
               </div>

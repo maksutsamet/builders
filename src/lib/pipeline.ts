@@ -110,7 +110,11 @@ async function extractPage(page: CleanPage, url: string, site: SiteInfo): Promis
   "reviews": [{"text": "yorum metni (isim/kullanıcı adı OLMADAN)", "rating": 1-5 ya da null}],
   "qa": [{"question": "müşteri sorusu", "answer": "satıcı cevabı ya da null"}]
 }
-Sayfadaki tüm yorumları ve soru-cevapları al (en fazla 60 yorum, 20 soru). Yoksa boş dizi.
+${
+      page.reviews.length >= 10
+        ? 'Yorumlar ayrıca toplandı: "reviews" boş dizi olsun. Soru-cevapları al (en fazla 20), yoksa boş dizi.'
+        : "Sayfadaki tüm yorumları ve soru-cevapları al (en fazla 60 yorum, 20 soru). Yoksa boş dizi."
+    }
 
 ${pageForLlm(page)}`,
   });
@@ -217,7 +221,7 @@ export async function runPipeline(id: string) {
     kit.product = product;
     const s1 = addSource({ url: kit.inputUrl, label: `${site.name} ürün sayfası`, kind: "product" });
     kit.offers.push({ site: site.name, price: product.price, currency: "TRY", inStock: product.inStock, url: kit.inputUrl, isInput: true });
-    addReviews(ex.reviews, ex.qa, s1);
+    addReviews([...page.reviews, ...(ex.reviews ?? [])], ex.qa, s1);
     await step("read", "done", `${product.name.slice(0, 60)} · ${(res.ms / 1000).toFixed(1)} sn`);
 
     // ---- fal: sahne görselini hemen başlat (analizi beklemez) -------------
@@ -384,10 +388,11 @@ async function collectReviews(
       (async () => {
         const r = await scrapeWithFallback(rUrl, { waitMs: 2_000 });
         if (!r.ok) return;
-        const ex = await extractPage(cleanHtml(r.html, rUrl), rUrl, site);
+        const rPage = cleanHtml(r.html, rUrl);
+        const ex = await extractPage(rPage, rUrl, site);
         const sid = addSource({ url: rUrl, label: `${site.name} yorum sayfası`, kind: "reviews" });
         const before = kit.reviews.length;
-        addReviews(ex.reviews, ex.qa, sid);
+        addReviews([...rPage.reviews, ...(ex.reviews ?? [])], ex.qa, sid);
         notes.push(`${site.name}: ${kit.reviews.length - before} yorum`);
         await save();
       })().catch((e) => console.warn("[reviews] own", e.message)),
@@ -410,17 +415,19 @@ async function collectReviews(
       const reviewsUrl = other.reviewsUrl!(picked)!;
       const [pp, rp] = await Promise.all([scrapeWithFallback(picked), scrapeWithFallback(reviewsUrl, { waitMs: 2_000 })]);
       if (pp.ok) {
-        const ex = await extractPage(cleanHtml(pp.html, picked), picked, other);
+        const pPage = cleanHtml(pp.html, picked);
+        const ex = await extractPage(pPage, picked, other);
         const sid = addSource({ url: picked, label: `${other.name} ürün sayfası`, kind: "product" });
         const price = num(ex.product?.price);
         if (price) kit.offers.push({ site: other.name, price, currency: "TRY", inStock: bool(ex.product?.inStock), url: picked });
-        addReviews(ex.reviews, ex.qa, sid);
+        addReviews([...pPage.reviews, ...(ex.reviews ?? [])], ex.qa, sid);
       }
       if (rp.ok) {
-        const ex = await extractPage(cleanHtml(rp.html, reviewsUrl), reviewsUrl, other);
+        const rvPage = cleanHtml(rp.html, reviewsUrl);
+        const ex = await extractPage(rvPage, reviewsUrl, other);
         const sid = addSource({ url: reviewsUrl, label: `${other.name} yorum sayfası`, kind: "reviews" });
         const before = kit.reviews.length;
-        addReviews(ex.reviews, ex.qa, sid);
+        addReviews([...rvPage.reviews, ...(ex.reviews ?? [])], ex.qa, sid);
         notes.push(`${other.name}: ${kit.reviews.length - before} yorum`);
       }
       await save();

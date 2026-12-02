@@ -9,6 +9,48 @@ export interface CleanPage {
   images: string[]; // aday ürün görselleri (og:image önce)
   text: string; // görünür metin, sıkıştırılmış
   links: { text: string; href: string }[];
+  /** Sayfa verisine gömülü yorumlar (JSON-LD reviewBody, Trendyol "comment" gibi). İsim alınmaz (KVKK). */
+  reviews: { text: string; rating: number | null }[];
+}
+
+/**
+ * Yorumlar çoğu pazaryerinde görünür HTML'de değil, sayfaya gömülü JSON'da gelir
+ * (Trendyol /yorumlar: {"userFullName":..,"rate":5,"comment":".."}, JSON-LD: "reviewBody").
+ * Görünür metinden çıkarılamadıkları için doğrudan HTML'den okunur.
+ * Sadece metin ve puan alınır; isim/kullanıcı alanlarına dokunulmaz.
+ */
+export function embeddedReviews(html: string, max = 80): { text: string; rating: number | null }[] {
+  const out: { text: string; rating: number | null }[] = [];
+  const seen = new Set<string>();
+  const re = /"(comment|reviewBody|commentText|reviewText)"\s*:\s*"((?:[^"\\]|\\.){8,3000})"/g;
+  for (const m of html.matchAll(re)) {
+    let text: string;
+    try {
+      text = (JSON.parse(`"${m[2]}"`) as string).replace(/\s+/g, " ").trim();
+    } catch {
+      continue;
+    }
+    if (text.length < 8 || seen.has(text.slice(0, 80))) continue;
+    seen.add(text.slice(0, 80));
+    // Puan genelde aynı nesnede, yorumun hemen önünde ya da arkasında. Yoruma en yakın olanı al
+    // (yakındaki ürün ortalaması "ratingValue": 4.6 gibi değerleri yakalamamak için).
+    const start = Math.max(0, m.index! - 300);
+    const end = m.index! + m[0].length;
+    let rating: number | null = null;
+    let best = Infinity;
+    for (const r of html.slice(start, end + 300).matchAll(/"(?:rate|rating|ratingValue|star)"\s*:\s*"?(\d(?:\.\d)?)/g)) {
+      const pos = start + r.index!;
+      const dist = pos < m.index! ? m.index! - pos : pos - end;
+      const v = Number(r[1]);
+      if (dist < best && v >= 1 && v <= 5) {
+        best = dist;
+        rating = v;
+      }
+    }
+    out.push({ text: text.slice(0, 600), rating });
+    if (out.length >= max) break;
+  }
+  return out;
 }
 
 const META_KEYS = [
@@ -24,6 +66,7 @@ const META_KEYS = [
 ];
 
 export function cleanHtml(html: string, baseUrl: string, maxText = 24_000): CleanPage {
+  const reviews = embeddedReviews(html);
   const $ = cheerio.load(html);
 
   const meta: Record<string, string> = {};
@@ -81,7 +124,7 @@ export function cleanHtml(html: string, baseUrl: string, maxText = 24_000): Clea
     .trim()
     .slice(0, maxText);
 
-  return { title: $("title").first().text().trim(), meta, jsonLd, images: [...images].slice(0, 12), text, links };
+  return { title: $("title").first().text().trim(), meta, jsonLd, images: [...images].slice(0, 12), text, links, reviews };
 }
 
 /** LLM prompt'una girecek tek parça metin. */

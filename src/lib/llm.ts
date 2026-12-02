@@ -15,9 +15,11 @@ function wiro(): OpenAI {
   return client;
 }
 
+// Wiro model adları "sahip/model" biçiminde olmalı (liste: GET /v1/models);
+// "gpt-4.1" gibi çıplak adlar 400 "model must use the owner/model format" döndürür.
 export const MODELS = {
-  fast: () => process.env.WIRO_MODEL_FAST || "gpt-4.1-mini",
-  smart: () => process.env.WIRO_MODEL_SMART || process.env.WIRO_MODEL_FAST || "gpt-4.1",
+  fast: () => process.env.WIRO_MODEL_FAST || "openai/gpt-5-4-mini",
+  smart: () => process.env.WIRO_MODEL_SMART || process.env.WIRO_MODEL_FAST || "openai/gpt-5-4",
 };
 
 const SYSTEM_BASE =

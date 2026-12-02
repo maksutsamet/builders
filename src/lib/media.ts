@@ -97,7 +97,7 @@ export async function advanceMedia(id: string): Promise<MediaState> {
     if (await kvSetNX(`lock:video:${id}`, 1, 600)) {
       try {
         const fallback =
-          "Very slow, subtle camera push-in. The product is a rigid object: its logo, lettering and shape stay sharp and exactly identical in every frame. Gentle motion in the environment.";
+          "Very slow, subtle camera push-in. The product is a rigid object; any logo exists only as print on the product body and stays exactly as in the first frame. Gentle motion in the environment only.";
         const r = await submitVideo(m.image.url, m.videoPrompt || fallback);
         m.video = { status: "queued", model: r.model, requestId: r.requestId, queuePosition: r.queuePosition, startedAt: Date.now() };
       } catch (e) {

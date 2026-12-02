@@ -59,15 +59,22 @@ function videoInput(model: string, imageUrl: string, prompt: string): AnyInput {
   return { prompt, image_url: imageUrl, duration: "5" };
 }
 
+// Üretilen görsel/videoya yazı eklenmesin (Airfryer videosuna yazı eklenmişti). Wiro'nun prompt'una bırakılmaz:
+// her prompt'un sonuna kod ekler. Ürünün üzerinde zaten basılı olan logo/yazı bunun dışında.
+const NO_TEXT_IMAGE =
+  " Clean image: do not add any text, captions, titles, labels, signs, numbers, watermarks or graphic overlays anywhere; the only lettering allowed is the logo already printed on the product.";
+const NO_TEXT_VIDEO =
+  " Clean frames: no captions, titles, subtitles, on-screen text, labels, numbers, watermarks or graphic overlays at any moment; no new lettering appears anywhere. The only lettering is the logo already printed on the product.";
+
 export async function submitImage(imageUrl: string, prompt: string) {
   const model = IMAGE_MODEL();
-  const r = await queue().submit(model, { input: imageInput(model, imageUrl, prompt) });
+  const r = await queue().submit(model, { input: imageInput(model, imageUrl, prompt + NO_TEXT_IMAGE) });
   return { model, requestId: r.request_id, queuePosition: r.queue_position ?? null };
 }
 
 export async function submitVideo(imageUrl: string, prompt: string) {
   const model = VIDEO_MODEL();
-  const r = await queue().submit(model, { input: videoInput(model, imageUrl, prompt) });
+  const r = await queue().submit(model, { input: videoInput(model, imageUrl, prompt + NO_TEXT_VIDEO) });
   return { model, requestId: r.request_id, queuePosition: r.queue_position ?? null };
 }
 
